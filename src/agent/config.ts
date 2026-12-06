@@ -47,6 +47,10 @@ export function loadConfig(
     aiMaxTokens: readCount(env.AI_MAX_TOKENS, 2048),
     aiTimeoutMs: readDuration(env.AI_TIMEOUT_MS, 300_000),
     aiFallbackModels: readList(env.AI_FALLBACK_MODELS),
+    // "none"/"off" desligam para provedores que recusam o campo.
+    aiReasoningEffort: /^(none|off|false|0)$/i.test(env.AI_REASONING_EFFORT?.trim() ?? "")
+      ? ""
+      : env.AI_REASONING_EFFORT?.trim() || "low",
 
     ollamaBaseUrl: env.OLLAMA_BASE_URL ?? "http://localhost:11434/v1",
     ollamaModel: env.OLLAMA_MODEL ?? "llama3.2",
@@ -69,5 +73,8 @@ export function loadConfig(
     digestLinkRefs: !/^(0|false|no|off)$/i.test(env.DIGEST_LINK_REFS?.trim() ?? ""),
     retentionDays: readDuration(env.RETENTION_DAYS, 30),
   };
-  return { ...base, ...overrides };
+  const config = { ...base, ...overrides };
+  // Sem fuso, "0 11 * * *" disparava às 11h UTC do contêiner (8h em Brasília),
+  // enquanto o cabeçalho do digest usa TZ_DISPLAY.
+  return { ...config, cronTimezone: overrides.cronTimezone ?? (env.CRON_TZ?.trim() || config.timezone) };
 }

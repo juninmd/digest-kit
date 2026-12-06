@@ -1,3 +1,5 @@
+import { lookup } from "node:dns/promises";
+
 /**
  * `new URL()` already normalizes short-form, hex and octal IPv4 literals to a
  * dotted quad (`127.1` -> `127.0.0.1`), so only the canonical form reaches
@@ -68,7 +70,10 @@ export function isSafeExternalUrl(value: string): boolean {
       hostname.endsWith(".localhost") ||
       hostname.endsWith(".local") ||
       hostname.endsWith(".internal") ||
-      hostname.endsWith(".home.arpa")
+      hostname.endsWith(".home.arpa") ||
+      // Kubernetes: "postgres.apps.svc" resolve pelo search domain do pod.
+      hostname.endsWith(".svc") ||
+      hostname.endsWith(".lan")
     ) {
       return false;
     }
@@ -76,6 +81,46 @@ export function isSafeExternalUrl(value: string): boolean {
     const address = toIpv4Number(hostname);
     if (address !== null) return !isBlockedIpv4(address);
     return hostname.includes(".");
+  } catch {
+    return false;
+  }
+}
+
+type LookupFn = (hostname: string) => Promise<{ address: string; family: number }[]>;
+
+const defaultLookup: LookupFn = (hostname) => lookup(hostname, { all: true, verbatim: true });
+
+/** An address returned by DNS, checked with the same rules as a literal in the URL. */
+function isPublicAddress(address: string, family: number): boolean {
+  if (family === 6) {
+    const v6 = address.toLowerCase();
+    // ::ffff:a.b.c.d is an IPv4 address in disguise: judge it as IPv4.
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v6);
+    if (mapped?.[1]) return isPublicAddress(mapped[1], 4);
+    return isPublicIpv6(v6);
+  }
+  const n = toIpv4Number(address);
+  return n !== null && !isBlockedIpv4(n);
+}
+
+/**
+ * `isSafeExternalUrl` plus DNS: every address the name resolves to must be
+ * public. Catches cluster names (`litellm.litellm`, `redis.apps`) and wildcard
+ * DNS such as `127.0.0.1.nip.io`, which the literal check cannot see. A name
+ * that does not resolve is rejected. Rebinding between this check and the
+ * fetch is still possible; egress filtering remains the control for that.
+ */
+export async function isSafeExternalUrlResolved(
+  value: string,
+  resolve: LookupFn = defaultLookup,
+): Promise<boolean> {
+  if (!isSafeExternalUrl(value)) return false;
+  const hostname = new URL(value).hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  // Literal addresses were already judged above.
+  if (hostname.includes(":") || toIpv4Number(hostname) !== null) return true;
+  try {
+    const addresses = await resolve(hostname);
+    return addresses.length > 0 && addresses.every((a) => isPublicAddress(a.address, a.family));
   } catch {
     return false;
   }

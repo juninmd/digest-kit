@@ -19,6 +19,7 @@ export {
   isPollutedProse,
   isRateLimitError,
   isSafeExternalUrl,
+  isSafeExternalUrlResolved,
   linkRefs,
   looksGarbled,
   mapSettled,

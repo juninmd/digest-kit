@@ -107,6 +107,10 @@ async function openaiCompatible(
       temperature: config.aiTemperature,
       // Sem teto, um modelo que se perde em raciocínio ou repetição cobra até o limite do contexto.
       max_tokens: config.aiMaxTokens,
+      // O Ollama local não precisa (e versões antigas recusam campos desconhecidos).
+      ...(config.aiReasoningEffort && config.aiProvider !== "ollama"
+        ? { reasoning_effort: config.aiReasoningEffort }
+        : {}),
     },
   );
   if (json.usage)

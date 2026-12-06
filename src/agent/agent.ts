@@ -218,6 +218,8 @@ export function createAgent(topic: Topic, deps: AgentDeps = {}): Agent {
     log(`[${topic.name}] agente ativo`);
     log(`  ingestão: ${config.cronIngestion}`);
     log(`  digest:   ${config.cronDigest}`);
+    const timezone = config.cronTimezone || config.timezone;
+    log(`  fuso:     ${timezone}`);
     // Um ciclo lento (feed travado, IA demorada) não pode ser atropelado pelo próximo
     // disparo do cron: dois digests simultâneos enviariam os mesmos itens duas vezes.
     const guarded = (name: string, task: () => Promise<unknown>) =>
@@ -226,8 +228,8 @@ export function createAgent(topic: Topic, deps: AgentDeps = {}): Agent {
         () => log(`[${name}] execução anterior ainda em andamento — disparo ignorado`),
       );
     const tasks = [
-      cron.schedule(config.cronIngestion, guarded("ingest", ingest)),
-      cron.schedule(config.cronDigest, guarded("digest", digest)),
+      cron.schedule(config.cronIngestion, guarded("ingest", ingest), { timezone }),
+      cron.schedule(config.cronDigest, guarded("digest", digest), { timezone }),
     ];
     return () => {
       for (const t of tasks) t.stop();

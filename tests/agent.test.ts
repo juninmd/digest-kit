@@ -361,6 +361,7 @@ describe("startLoop", () => {
     const agent = createAgent(topic, h.deps);
     const stop = agent.startLoop();
     expect(h.logs.some((l) => l.includes("agente ativo"))).toBe(true);
+    expect(h.logs.some((l) => l.includes("fuso:") && l.includes("America/Sao_Paulo"))).toBe(true);
     expect(() => stop()).not.toThrow();
   });
 });

@@ -41,7 +41,7 @@ O `@juninmd/digest-kit` é uma biblioteca para quem mantém agentes de resumo di
 - Hook `onDigest` (em `createAgent`/`runAgent`) para arquivar cada digest enviado em outro destino.
 - Busca vetorial e deduplicação semântica local via `sqlite-vec` (`createVectorStore` / `loadSqliteVec` com tabelas virtuais `vec0`), com métrica `l2`, `cosine` ou `l1` e gravação em lote (`upsertMany`).
 - Agendamento por cron (`node-cron`) para ingestão e digest.
-- Primitivas puras em `@juninmd/digest-kit/core`, sem `bun:*`: `extractArticleFromHtml`, `extractJsonObject`, `isSafeExternalUrl`, `withRetry`, `runModelChain`, `mapSettled`, filtros de prosa e `redact`.
+- Primitivas puras em `@juninmd/digest-kit/core`, sem `bun:*`: `extractArticleFromHtml`, `extractJsonObject`, `isSafeExternalUrl` / `isSafeExternalUrlResolved`, `withRetry`, `runModelChain`, `mapSettled`, filtros de prosa e `redact`.
 
 ## 🏗️ Arquitetura
 
@@ -213,6 +213,7 @@ O Bun carrega arquivos `.env` automaticamente. Todas as variáveis possuem padr�
 | `TELEGRAM_CHAT_IDS` | — | IDs de chats/canais separados por vírgula (`TELEGRAM_CHAT_ID` também é aceito) |
 | `CRON_INGESTION` | `*/30 * * * *` | Expressão cron para ingestão dos feeds |
 | `CRON_DIGEST` | `0 11 * * *` | Expressão cron para envio do digest |
+| `CRON_TZ` | valor de `TZ_DISPLAY` | Fuso das expressões cron. Até a 0.6.0 o cron rodava no fuso do contêiner (UTC no cluster): `0 11` saía às 8h de Brasília |
 | `DB_PATH` | `./data/store.db` | Caminho do SQLite (`:memory:` aceito) |
 | `MAX_ITEMS_PER_FEED` | `20` | Limite de itens coletados por feed por execução |
 | `DIGEST_MAX_ITEMS` | `12` | Quantidade máxima de itens resumidos por ciclo |
@@ -220,6 +221,7 @@ O Bun carrega arquivos `.env` automaticamente. Todas as variáveis possuem padr�
 | `FEED_CONCURRENCY` | `8` | Quantos feeds são lidos ao mesmo tempo |
 | `AI_FALLBACK_MODELS` | — | Modelos tentados em ordem se o principal falhar ou vier vazio separados por vírgula |
 | `AI_MAX_TOKENS` | `2048` | Teto de saída, agora aplicado a todos os provedores |
+| `AI_REASONING_EFFORT` | `low` | `reasoning_effort` enviado ao LiteLLM: modelos de raciocínio do pool gastavam o `max_tokens` pensando e devolviam vazio. `none` não envia o campo. Ignorado com `ollama` |
 | `PENDING_TTL_HOURS` | `48` | Pendente mais velho que isso sai da fila sem ser enviado; `0` desliga |
 | `MAX_ITEMS_PER_SOURCE` | `4` | Teto de itens de uma mesma fonte por digest; vaga que sobrar é preenchida |
 | `DIGEST_LINK_REFS` | `true` | O modelo cita `[n]` e o link entra depois: menos tokens e link sempre exato |
@@ -253,6 +255,7 @@ import {
   extractArticleFromHtml,
   extractJsonObject,
   isSafeExternalUrl,
+  isSafeExternalUrlResolved,
   isPollutedProse,
   mapSettled,
   runModelChain,
@@ -271,6 +274,12 @@ const data = extractJsonObject(llmResponse);
 
 // Validação contra SSRF (bloqueia 127.0.0.1, 169.254.169.254, ranges privados e *.internal)
 if (isSafeExternalUrl(url)) {
+  /* ... */
+}
+
+// Mesma checagem resolvendo o DNS: recusa nomes do cluster (litellm.litellm,
+// redis.apps) e DNS curinga como 127.0.0.1.nip.io
+if (await isSafeExternalUrlResolved(url)) {
   /* ... */
 }
 
