@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { isSafeExternalUrl } from "../src/util/net.ts";
+import { isSafeExternalUrl, isSafeExternalUrlResolved } from "../src/util/net.ts";
 
 describe("isSafeExternalUrl", () => {
   it("accepts public HTTPS sources", () => {
@@ -81,5 +81,47 @@ describe("isSafeExternalUrl", () => {
     expect(isSafeExternalUrl("not-a-url")).toBe(false);
     expect(isSafeExternalUrl("")).toBe(false);
     expect(isSafeExternalUrl("https://bare-host/feed")).toBe(false);
+  });
+});
+
+describe("isSafeExternalUrl: nomes do cluster", () => {
+  it("rejects Kubernetes service and LAN suffixes", () => {
+    expect(isSafeExternalUrl("https://postgres.apps.svc/x")).toBe(false);
+    expect(isSafeExternalUrl("https://postgres.apps.svc.cluster.local/x")).toBe(false);
+    expect(isSafeExternalUrl("https://nas.lan/x")).toBe(false);
+  });
+});
+
+describe("isSafeExternalUrlResolved", () => {
+  const dns = (map: Record<string, { address: string; family: number }[]>) => async (host: string) => {
+    const hit = map[host];
+    if (!hit) throw new Error("ENOTFOUND");
+    return hit;
+  };
+  const resolve = dns({
+    "example.com": [{ address: "93.184.215.14", family: 4 }, { address: "2606:2800:21f:cb07::1", family: 6 }],
+    "litellm.litellm": [{ address: "10.43.12.7", family: 4 }],
+    "127.0.0.1.nip.io": [{ address: "127.0.0.1", family: 4 }],
+    "mixed.example": [{ address: "8.8.8.8", family: 4 }, { address: "169.254.169.254", family: 4 }],
+    "mapped.example": [{ address: "::ffff:192.168.0.1", family: 6 }],
+    "ula.example": [{ address: "fd00::1", family: 6 }],
+  });
+
+  it("accepts a name whose addresses are all public", async () => {
+    expect(await isSafeExternalUrlResolved("https://example.com/feed", resolve)).toBe(true);
+  });
+
+  it("rejects names that resolve inside the cluster or to loopback", async () => {
+    expect(await isSafeExternalUrlResolved("https://litellm.litellm/v1", resolve)).toBe(false);
+    expect(await isSafeExternalUrlResolved("https://127.0.0.1.nip.io/", resolve)).toBe(false);
+    expect(await isSafeExternalUrlResolved("https://mixed.example/", resolve)).toBe(false);
+    expect(await isSafeExternalUrlResolved("https://mapped.example/", resolve)).toBe(false);
+    expect(await isSafeExternalUrlResolved("https://ula.example/", resolve)).toBe(false);
+  });
+
+  it("rejects names that do not resolve and keeps the literal checks", async () => {
+    expect(await isSafeExternalUrlResolved("https://nope.example/", resolve)).toBe(false);
+    expect(await isSafeExternalUrlResolved("http://example.com/", resolve)).toBe(false);
+    expect(await isSafeExternalUrlResolved("https://8.8.8.8/", resolve)).toBe(true);
   });
 });

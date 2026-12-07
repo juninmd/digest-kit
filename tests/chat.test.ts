@@ -86,6 +86,16 @@ describe("createChat", () => {
     expect(calls.map((c) => c.body.model)).toEqual(["cloud/auto", "m"]);
   });
 
+  test("reasoning_effort vai ao LiteLLM (padrão low), some com AI_REASONING_EFFORT=none e no ollama", async () => {
+    const calls = stubFetch(() => json({ choices: [{ message: { content: "ok" } }] }));
+    const gw = { aiProvider: "litellm" as const, aiBaseUrl: "http://gw/v1", aiModel: "m" };
+    await createChat(config(gw))("s", "u");
+    await createChat(loadConfig(gw, { AI_REASONING_EFFORT: "medium" }))("s", "u");
+    await createChat(loadConfig(gw, { AI_REASONING_EFFORT: "none" }))("s", "u");
+    await createChat(config({}))("s", "u");
+    expect(calls.map((c) => c.body.reasoning_effort)).toEqual(["low", "medium", undefined, undefined]);
+  });
+
   test("provedores diretos (openai, anthropic, google) são recusados sem chamar ninguém", async () => {
     const calls = stubFetch(() => json({}));
     for (const p of ["openai", "anthropic", "google"]) {

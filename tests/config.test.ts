@@ -59,4 +59,11 @@ describe("loadConfig", () => {
     expect(loadConfig({}, { AI_PROVIDER: "" }).aiProvider).toBe("ollama");
     expect(loadConfig({}, { AI_PROVIDER: " LiteLLM " }).aiProvider).toBe("litellm");
   });
+
+  test("cron usa o fuso de TZ_DISPLAY, ou CRON_TZ quando definido", () => {
+    expect(loadConfig({}, {}).cronTimezone).toBe("America/Sao_Paulo");
+    expect(loadConfig({}, { TZ_DISPLAY: "Europe/Lisbon" }).cronTimezone).toBe("Europe/Lisbon");
+    expect(loadConfig({}, { TZ_DISPLAY: "Europe/Lisbon", CRON_TZ: "UTC" }).cronTimezone).toBe("UTC");
+    expect(loadConfig({ timezone: "Asia/Tokyo" }, {}).cronTimezone).toBe("Asia/Tokyo");
+  });
 });

@@ -44,6 +44,11 @@ export interface Config {
   aiTimeoutMs?: number;
   /** modelos tentados em ordem se o principal falhar ou vier vazio  */
   aiFallbackModels?: string[];
+  /**
+   * `reasoning_effort` enviado ao provider. Modelos de raciocínio do pool gastam
+   * o `max_tokens` pensando e devolvem resposta vazia ou cortada. Vazio não envia. Padrão: "low"
+   */
+  aiReasoningEffort?: string;
 
   ollamaBaseUrl: string;
   ollamaModel: string;
@@ -53,6 +58,8 @@ export interface Config {
 
   cronIngestion: string;
   cronDigest: string;
+  /** fuso das expressões cron. Padrão: o mesmo de `timezone` */
+  cronTimezone?: string;
 
   dbPath: string;
   maxItemsPerFeed: number;
