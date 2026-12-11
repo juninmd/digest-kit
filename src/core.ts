@@ -3,6 +3,12 @@
 export { ModelChainError, type ModelChainOptions, runModelChain } from "./ai/chain.ts";
 export { createChat } from "./ai/chat.ts";
 export {
+  createLiteLLM,
+  type LiteLLM,
+  type LiteLLMCallOptions,
+  type LiteLLMOptions,
+} from "./ai/litellm.ts";
+export {
   hasEnglishSentence,
   hasModelArtifacts,
   hasPromptLeak,
