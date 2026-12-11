@@ -41,7 +41,7 @@ O `@juninmd/digest-kit` é uma biblioteca para quem mantém agentes de resumo di
 - Hook `onDigest` (em `createAgent`/`runAgent`) para arquivar cada digest enviado em outro destino.
 - Busca vetorial e deduplicação semântica local via `sqlite-vec` (`createVectorStore` / `loadSqliteVec` com tabelas virtuais `vec0`), com métrica `l2`, `cosine` ou `l1` e gravação em lote (`upsertMany`).
 - Agendamento por cron (`node-cron`) para ingestão e digest.
-- Primitivas puras em `@juninmd/digest-kit/core`, sem `bun:*`: `extractArticleFromHtml`, `extractJsonObject`, `isSafeExternalUrl` / `isSafeExternalUrlResolved`, `withRetry`, `runModelChain`, `mapSettled`, filtros de prosa e `redact`.
+- Primitivas puras em `@juninmd/digest-kit/core`, sem `bun:*`: `createLiteLLM` (cliente LiteLLM para qualquer app), `extractArticleFromHtml`, `extractJsonObject`, `isSafeExternalUrl` / `isSafeExternalUrlResolved`, `withRetry`, `runModelChain`, `mapSettled`, filtros de prosa e `redact`.
 
 ## 🏗️ Arquitetura
 
@@ -247,6 +247,27 @@ O Bun carrega arquivos `.env` automaticamente. Todas as variáveis possuem padr�
 ---
 
 ## 🧩 `@juninmd/digest-kit/core` (Node.js & Bun)
+
+### 🤖 Cliente LiteLLM (`createLiteLLM`)
+
+Um cliente só, sem dependências, para todo app que fala com o LiteLLM do cluster. Já vem com timeout, teto de tokens, `reasoning_effort: "low"`, nova tentativa em 429, cadeia de modelos e uso de tokens. Sem argumentos, lê `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` e `AI_FALLBACK_MODELS`.
+
+```ts
+import { createLiteLLM } from "@juninmd/digest-kit/core";
+
+const llm = createLiteLLM({
+  baseUrl: "http://litellm.litellm:4000",
+  apiKey: process.env.LITELLM_KEY,
+  model: "cloud/auto",
+  onUsage: (u) => console.log(`[ai] ${u.model}: ${u.inputTokens}+${u.outputTokens} tokens`),
+});
+
+const resumo = await llm.chat("Você resume notícias em pt-BR.", artigo, { maxTokens: 600 });
+const nota = await llm.json<{ nota: number }>("Responda só em JSON.", pergunta); // null se não veio JSON
+```
+
+Opções por chamada (`maxTokens`, `temperature`, `reasoningEffort`, `timeoutMs`, `model`, `json`) sobrepõem as do cliente. `createChat` do agente usa este mesmo cliente.
+
 
 Para microsserviços ou aplicações Node.js que precisam de primitivas puras sem dependências de `bun:*`:
 
