@@ -11,7 +11,7 @@
     "status": "bun run src/index.ts --status"
   },
   "dependencies": {
-    "node-cron": "^3.0.3",
+    "node-cron": "^4.6.0",
     "rss-parser": "^3.13.0"
   }
 }
