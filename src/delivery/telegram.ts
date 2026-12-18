@@ -1,4 +1,4 @@
-import { redact } from "../util/redact.ts";
+import { redact, safeError } from "../util/redact.ts";
 import { splitMessage } from "../util/text.ts";
 import type { Config, SendFn } from "../types.ts";
 
@@ -72,6 +72,7 @@ export function createSend(
     }
     const chunks = splitMessage(text);
     let delivered = 0;
+    let lastError: unknown;
     for (const chatId of config.telegramChatIds) {
       try {
         let ok = true;
@@ -82,9 +83,13 @@ export function createSend(
         if (ok) delivered++;
       } catch (err) {
         // Um chat com erro de rede não pode impedir a entrega aos demais.
-        log(`[telegram] chat ${chatId}: falha de rede: ${redact(String(err))}`);
+        lastError = err;
+        log(`[telegram] chat ${chatId}: falha de rede: ${safeError(err)}`);
       }
     }
-    if (!delivered) throw new Error("telegram: nenhum chat recebeu a mensagem completa");
+    if (!delivered) {
+      const detail = lastError === undefined ? "" : `: ${safeError(lastError)}`;
+      throw new Error(`telegram: nenhum chat recebeu a mensagem completa${detail}`);
+    }
   };
 }
