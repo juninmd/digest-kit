@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { clean, formatItems, idFor, splitMessage } from "../src/util/text.ts";
-import { redact } from "../src/util/redact.ts";
+import { redact, safeError } from "../src/util/redact.ts";
 
 describe("clean", () => {
   test("tira HTML e colapsa espaço", () => {
@@ -154,6 +154,25 @@ describe("redact", () => {
   test("masks bearer tokens", () => {
     expect(redact("Authorization: Bearer eyJhbGciOi.xyz")).not.toContain("eyJhbGciOi");
     expect(redact("got header bearer abc.def.ghi")).not.toContain("abc.def.ghi");
+  });
+  test("masks Google, Anthropic and bare Telegram tokens plus key/token queries", () => {
+    const google = redact("key=AIzaSyFAKE0000000000000000000000000000000");
+    expect(google).not.toContain("AIzaSyFAKE");
+    const anthropic = redact("sk-ant-api03-abcdefghijklmnopqrstuvwxyz");
+    expect(anthropic).toBe("sk-ant-***");
+    const telegram = redact("123456789:AAFakeTokenFakeTokenFakeTokenFake12345");
+    expect(telegram).toBe("***");
+    expect(redact("https://x.test/a?key=secret123&token=abc456&ok=1")).not.toMatch(/secret123|abc456/);
+  });
+  test("safeError redacts the message and its cause", () => {
+    const err = new Error("fetch https://api.telegram.org/bot123456789:AAFakeToken123456789012345678901234/sendMessage", {
+      cause: new Error("header Bearer topsecret"),
+    });
+    const out = safeError(err);
+    expect(out).toContain("Error:");
+    expect(out).toContain("cause:");
+    expect(out).not.toContain("AAFakeToken");
+    expect(out).not.toContain("topsecret");
   });
 });
 

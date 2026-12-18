@@ -16,6 +16,7 @@ import type {
   Topic,
 } from "../types.ts";
 import { mapSettled, skipWhileRunning } from "../util/concurrency.ts";
+import { safeError } from "../util/redact.ts";
 import { clean, formatItems, idFor, linkRefs, normalizeLink, titleKey } from "../util/text.ts";
 import { DEFAULT_FEED_CONCURRENCY, loadConfig } from "./config.ts";
 
@@ -139,7 +140,7 @@ export function createAgent(topic: Topic, deps: AgentDeps = {}): Agent {
         if (r.value.added) log(`  + ${r.value.added} de ${r.value.name}`);
       } else {
         // Um feed fora do ar não pode derrubar o ciclo inteiro.
-        log(`  ! feed "${topic.feeds[i]?.name}" falhou: ${r.reason}`);
+        log(`  ! feed "${topic.feeds[i]?.name}" falhou: ${safeError(r.reason)}`);
       }
     }
     log(`[ingest] ${total} itens novos`);
@@ -179,7 +180,7 @@ export function createAgent(topic: Topic, deps: AgentDeps = {}): Agent {
       if (refs) body = linkRefs(body, items);
     } catch (err) {
       // Falha de IA não pode custar o digest do dia: manda a lista crua.
-      log(`[digest] IA falhou (${err}) — enviando lista bruta`);
+      log(`[digest] IA falhou (${safeError(err)}) — enviando lista bruta`);
       body = formatItems(items);
     }
 
@@ -204,7 +205,7 @@ export function createAgent(topic: Topic, deps: AgentDeps = {}): Agent {
       await deps.onDigest?.({ topic, message, items });
     } catch (e) {
       // O digest já foi entregue e marcado: o arquivamento é secundário.
-      log(`[digest] onDigest falhou: ${e}`);
+      log(`[digest] onDigest falhou: ${safeError(e)}`);
     }
     return message;
   }

@@ -30,6 +30,7 @@ export {
   ModelChainError,
   normalizeLink,
   redact,
+  safeError,
   runModelChain,
   splitMessage,
   titleKey,
