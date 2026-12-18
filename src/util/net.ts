@@ -22,6 +22,7 @@ function toIpv4Number(hostname: string): number | null {
 function isBlockedIpv4(address: number): boolean {
   const a = address >>> 24;
   const b = (address >>> 16) & 0xff;
+  const c = (address >>> 8) & 0xff;
   return (
     a === 0 || // 0.0.0.0/8: "this network", routes to the local host on Linux
     a === 10 ||
@@ -29,22 +30,54 @@ function isBlockedIpv4(address: number): boolean {
     (a === 100 && b >= 64 && b <= 127) || // CGNAT
     (a === 169 && b === 254) || // link-local, incl. cloud metadata 169.254.169.254
     (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 0) || // IETF protocol assignments
+    (a === 192 && b === 0) || // IETF protocol assignments + TEST-NET-1
     (a === 192 && b === 168) ||
     (a === 198 && (b === 18 || b === 19)) || // 198.18.0.0/15 benchmarking; fake-IP/transparent-proxy ranges
+    (a === 198 && b === 51 && c === 100) || // TEST-NET-2 documentation
+    (a === 203 && b === 0 && c === 113) || // TEST-NET-3 documentation
     a >= 224 // multicast, reserved, broadcast
   );
+}
+
+function ipv6Hextets(hostname: string): number[] | null {
+  const raw = hostname.toLowerCase();
+  if (!raw.includes(":")) return null;
+  const halves = raw.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const seen = left.length + right.length;
+  if (halves.length === 1 ? seen !== 8 : seen > 7) return null;
+  const groups = [...left, ...Array.from({ length: 8 - seen }, () => "0"), ...right];
+  const out: number[] = [];
+  for (const group of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(group)) return null;
+    out.push(Number.parseInt(group, 16));
+  }
+  return out;
 }
 
 /**
  * Allowlist instead of a blocklist: only global unicast (2000::/3) is routable
  * on the public internet, so loopback, ULA, link-local and IPv4-mapped forms
- * such as `::ffff:7f00:1` are all rejected without enumerating them. The range
- * still admits 2001:db8::/32 (documentation) and 2002::/16 (6to4); neither
- * points back at this host's network, so they are out of scope here.
+ * such as `::ffff:7f00:1` are all rejected without enumerating them. Teredo
+ * (2001:0::/32), 6to4 (2002::/16) and documentation (2001:db8::/32) are
+ * rejected because they embed or emulate other address spaces.
  */
 function isPublicIpv6(hostname: string): boolean {
-  return /^[23][0-9a-f]{0,3}:/.test(hostname);
+  const groups = ipv6Hextets(hostname);
+  if (!groups) return false;
+  const first = groups[0]!;
+  const second = groups[1]!;
+  if ((first & 0xe000) !== 0x2000) return false;
+  if (first === 0x2001 && (second === 0 || second === 0x0db8)) return false;
+  if (first === 0x2002) return false;
+  return true;
+}
+
+export interface SafeExternalUrlOptions {
+  /** Portas explícitas permitidas. Padrão: `[443]` (porta HTTPS padrão). */
+  allowedPorts?: number[];
 }
 
 /**
@@ -54,10 +87,16 @@ function isPublicIpv6(hostname: string): boolean {
  * private address (rebinding) still reaches the fetch layer; egress filtering
  * is the control for that.
  */
-export function isSafeExternalUrl(value: string): boolean {
+export function isSafeExternalUrl(
+  value: string,
+  options: SafeExternalUrlOptions = {},
+): boolean {
   try {
     const url = new URL(value);
     if (url.protocol !== "https:") return false;
+    if (url.username !== "" || url.password !== "") return false;
+    const port = url.port === "" ? 443 : Number(url.port);
+    if (!(options.allowedPorts ?? [443]).includes(port)) return false;
     // A fully-qualified name keeps its trailing dot through URL parsing, and
     // `foo.internal.` resolves exactly like `foo.internal` — without stripping
     // it, every suffix check below is one character away from being bypassed.
@@ -113,8 +152,9 @@ function isPublicAddress(address: string, family: number): boolean {
 export async function isSafeExternalUrlResolved(
   value: string,
   resolve: LookupFn = defaultLookup,
+  options: SafeExternalUrlOptions = {},
 ): Promise<boolean> {
-  if (!isSafeExternalUrl(value)) return false;
+  if (!isSafeExternalUrl(value, options)) return false;
   const hostname = new URL(value).hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "");
   // Literal addresses were already judged above.
   if (hostname.includes(":") || toIpv4Number(hostname) !== null) return true;

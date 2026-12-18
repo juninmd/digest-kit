@@ -41,7 +41,7 @@ O `@juninmd/digest-kit` é uma biblioteca para quem mantém agentes de resumo di
 - Hook `onDigest` (em `createAgent`/`runAgent`) para arquivar cada digest enviado em outro destino.
 - Busca vetorial e deduplicação semântica local via `sqlite-vec` (`createVectorStore` / `loadSqliteVec` com tabelas virtuais `vec0`), com métrica `l2`, `cosine` ou `l1` e gravação em lote (`upsertMany`).
 - Agendamento por cron (`node-cron`) para ingestão e digest.
-- Primitivas puras em `@juninmd/digest-kit/core`, sem `bun:*`: `createLiteLLM` (cliente LiteLLM para qualquer app), `extractArticleFromHtml`, `extractJsonObject`, `isSafeExternalUrl` / `isSafeExternalUrlResolved`, `withRetry`, `runModelChain`, `mapSettled`, filtros de prosa e `redact`.
+- Primitivas puras em `@juninmd/digest-kit/core`, sem `bun:*`: `createLiteLLM` (cliente LiteLLM para qualquer app), `extractArticleFromHtml`, `extractJsonObject`, `isSafeExternalUrl` / `isSafeExternalUrlResolved` (com allowlist de portas via `allowedPorts`, padrão `[443]`), `withRetry`, `runModelChain`, `mapSettled`, filtros de prosa e `redact`.
 
 ## 🏗️ Arquitetura
 
@@ -293,7 +293,8 @@ if (article) {
 // Extrai JSON válido gerado por LLMs envolvido em prosa/cercas markdown
 const data = extractJsonObject(llmResponse);
 
-// Validação contra SSRF (bloqueia 127.0.0.1, 169.254.169.254, ranges privados e *.internal)
+// Validação contra SSRF (bloqueia credenciais, 127.0.0.1, 169.254.169.254, ranges privados,
+// documentação, Teredo/6to4, *.internal e portas fora de `allowedPorts`, padrão 443)
 if (isSafeExternalUrl(url)) {
   /* ... */
 }
