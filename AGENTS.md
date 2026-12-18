@@ -34,7 +34,7 @@ There is no lint script. A local example with no credentials: `DB_PATH=:memory: 
   - `validate.yml` (PRs and pushes to `main`): reusable validation from `base-actions`, with a dependency audit and a secret scan.
   - `security.yml` (pushes to `main`, weekly, manual): reusable security scan (Gitleaks).
   - `publish.yml` (tags `v*`): type check, test, build and `npm publish`.
-- Publishing: public npm registry (`https://registry.npmjs.org/`), scope `@juninmd` with `"access": "public"`. `publish.yml` needs the `NPM_TOKEN` secret. The Git tag must match the `version` in `package.json` exactly.
+- Publishing: public npm registry (`https://registry.npmjs.org/`), scope `@juninmd` with `"access": "public"`. `publish.yml` uses npm Trusted Publishing (OIDC, `id-token: write`) instead of a long-lived npm token. The Git tag must match the `version` in `package.json` exactly.
 - GitHub Actions: <!-- base-actions-main-policy -->
   - Reference internal actions by branch, never by SHA: `uses: juninmd/base-actions/<action>@main` and `uses: juninmd/base-actions/.github/workflows/<file>.yml@main`.
   - Do not pin `@<sha>` for `juninmd/base-actions`; updates are centralized on `main`.
