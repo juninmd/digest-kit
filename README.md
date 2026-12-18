@@ -28,6 +28,8 @@ O `@juninmd/digest-kit` é uma biblioteca para quem mantém agentes de resumo di
 - [Subpath core](#-juninmddigest-kitcore-nodejs--bun)
 - [Busca vetorial](#-busca-vetorial-sqlite-vec)
 - [Desempenho](#-desempenho)
+- [Operação](#-operação)
+- [Limitações conhecidas](#-limitações-conhecidas)
 - [Desenvolvimento e gates de CI](#-desenvolvimento)
 
 ## ✨ Funcionalidades
@@ -240,7 +242,7 @@ O Bun carrega arquivos `.env` automaticamente. Todas as variáveis possuem padr�
 - **Sem espera infinita:** Chamadas ao provedor de IA (`AI_TIMEOUT_MS`) e ao Telegram (30 s) têm limite de tempo.
 - **Sem digest em dobro no `--loop`:** Um disparo do cron é ignorado enquanto a execução anterior daquele ciclo ainda roda.
 - **Reserva sem IA:** Se a IA falhar ou retornar em branco, o agente entrega a lista bruta formatada para não perder o dia.
-- **Entrega atômica:** Falhas de envio ao Telegram não marcam os itens como digeridos, reenviando-os no próximo ciclo.
+- **Entrega por chat, não atômica:** o digest só marca os itens como digeridos se ao menos um chat recebeu a mensagem completa. Se um chat falhar depois de outro ter recebido, ele fica sem o digest; se um chat recebeu parte dos pedaços e falhou no meio, o próximo ciclo pode reenviar pedaços já entregues.
 - **Quebra de mensagens:** Textos que ultrapassam o limite do Telegram são fatiados em quebras de linha naturais.
 - **Proteção de credenciais:** Erros retornados por APIs externas passam por `redact()` para evitar vazamento acidental de tokens e chaves em logs.
 
@@ -363,7 +365,7 @@ A métrica é fixada na criação da tabela. Abrir uma tabela existente pedindo 
 
 ```bash
 bun install --frozen-lockfile
-bun test          # Suite completa de 159 testes, sem rede
+bun test          # suíte de testes, sem rede e sem efeitos colaterais
 bun run build     # Compila dist/core.js e dist/core.d.ts para Node.js
 bun run typecheck # Checagem estrita de tipos TypeScript
 bun run bench     # Benchmark dos caminhos quentes (ver docs/BENCHMARK.md)
@@ -375,13 +377,62 @@ O repositório não define script de lint próprio. Para rodar o exemplo localme
 
 | Workflow | Gatilho | O que checa |
 |---|---|---|
-| `.github/workflows/validate.yml` | PR e push em `main` | Reusable `juninmd/base-actions` (`reusable-validate.yml`): validação do PR, auditoria de dependências (severidade `high`, bloqueante) e varredura de segredos no intervalo do PR |
+| `.github/workflows/validate.yml` | PR e push em `main` | Reusable `juninmd/base-actions` (`reusable-validate.yml`): validação do PR, auditoria de dependências (severidade `high`, em modo aviso) e varredura de segredos no intervalo do PR |
+| `.github/workflows/sast.yml` | push em `main`, manual | Reusable `reusable-sast.yml` (Semgrep em modo não bloqueante até o triage) |
 | `.github/workflows/security.yml` | push em `main`, semanal (domingo 00:00 UTC), manual | Reusable `reusable-security-scan.yml` (Gitleaks) |
-| `.github/workflows/publish.yml` | tag `v*` | Exige tag igual à `version` do `package.json`; roda `typecheck`, `test`, `build` e `npm publish --access public` (segredo `NPM_TOKEN`) |
+| `.github/workflows/publish.yml` | tag `v*`, manual | Exige tag igual à `version` do `package.json`; roda `typecheck`, `test`, `build` e `npm publish --access public --provenance` via npm Trusted Publishing (OIDC) |
 
 ### Screenshot
 
 Não se aplica: biblioteca/CLI sem interface gráfica. A saída de terminal está em [`docs/terminal.txt`](docs/terminal.txt).
+
+---
+
+## 🛰️ Operação
+
+Em Kubernetes, rode ingestão e digest como CronJobs separados apontando para o mesmo volume SQLite (`DB_PATH`); o `busy_timeout` de 5 s cobre a disputa pelo arquivo. Ajuste `CRON_*`/`CRON_TZ` ou agende no cluster chamando um comando por vez:
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: meu-agente-ingest
+spec:
+  schedule: "*/30 * * * *"
+  timeZone: America/Sao_Paulo
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: agente
+              image: ghcr.io/juninmd/meu-agente:latest
+              args: ["bun", "run", "src/index.ts", "--ingest"]
+              envFrom:
+                - secretRef:
+                    name: meu-agente-env
+              volumeMounts:
+                - name: data
+                  mountPath: /app/data
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: meu-agente-data
+---
+# Repita o CronJob com args ["bun", "run", "src/index.ts", "--digest"]
+# e schedule "0 11 * * *" para o envio diário.
+```
+
+`CronJob.spec.timeZone` exige Kubernetes >= 1.27; sem ele o agendamento roda em UTC. O `DB_PATH` do agente precisa apontar para o volume montado (por exemplo `/app/data/store.db`).
+
+## ⚠️ Limitações conhecidas
+
+- `--loop` não registra handlers de `SIGINT`/`SIGTERM`: em encerramento de pod o processo sai sem `agent.close()` explícito. Prefira CronJobs com `--ingest`/`--digest` para desligamento limpo.
+- A entrega no Telegram não é transacional entre chats ou pedaços (ver [Garantias e Resiliência](#-garantias-e-resiliência)); só há uma nova tentativa automática para HTTP 429.
+- `isSafeExternalUrl`/`isSafeExternalUrlResolved` não impedem DNS rebinding entre a checagem e o fetch; use egress filtering como controle complementar.
+- Se a IA falhar, o digest entrega a lista bruta; não há nova tentativa da chamada de IA no mesmo ciclo.
+- Links vindos da saída do modelo não passam por allowlist: um feed comprometido pode induzir o modelo a citar URLs arbitrárias.
 
 ---
 
