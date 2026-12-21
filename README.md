@@ -380,11 +380,16 @@ O repositório não define script de lint próprio. Para rodar o exemplo localme
 | `.github/workflows/validate.yml` | PR e push em `main` | Reusable `juninmd/base-actions` (`reusable-validate.yml`): validação do PR, auditoria de dependências (severidade `high`, em modo aviso) e varredura de segredos no intervalo do PR |
 | `.github/workflows/sast.yml` | push em `main`, manual | Reusable `reusable-sast.yml` (Semgrep em modo não bloqueante até o triage) |
 | `.github/workflows/security.yml` | push em `main`, semanal (domingo 00:00 UTC), manual | Reusable `reusable-security-scan.yml` (Gitleaks) |
+| `.github/workflows/comments-scan.yml` | eventos de issues, PRs, reviews e comentários, semanal (segunda 04:17 UTC), manual | Reusable `reusable-comments-scan.yml` (Gitleaks + TruffleHog em issues, PRs e comentários) |
 | `.github/workflows/publish.yml` | tag `v*`, manual | Exige tag igual à `version` do `package.json`; roda `typecheck`, `test`, `build` e `npm publish --access public --provenance` via npm Trusted Publishing (OIDC) |
 
 ### Screenshot
 
-Não se aplica: biblioteca/CLI sem interface gráfica. A saída de terminal está em [`docs/terminal.txt`](docs/terminal.txt).
+Saída real da CLI local (sem credenciais, `DB_PATH=:memory:`), com `--help`, `--status`, `bun test` e `bun run typecheck`:
+
+![Saída real da CLI do digest-kit](docs/evidence/cli-output.png)
+
+A transcrição completa das execuções também está em [`docs/terminal.txt`](docs/terminal.txt).
 
 ---
 
