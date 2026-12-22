@@ -14,6 +14,8 @@ export interface Topic {
   subject: string;
   systemPrompt: string;
   feeds: Feed[];
+  /** true deixa passar links que o modelo escreveu e que não vieram dos itens. Padrão: false */
+  allowExtraLinks?: boolean;
 }
 
 export interface Item {
@@ -109,6 +111,8 @@ export interface StoreStats {
   total: number;
   pending: number;
   digested: number;
+  /** saíram da fila por idade (`pendingTtlHours`), sem envio */
+  expired?: number;
   /** `fetched_at` mais recente, ou null com o banco vazio */
   lastFetchedAt: string | null;
 }
@@ -178,8 +182,8 @@ export interface Agent {
   digest(options?: DigestOptions): Promise<string | null>;
   /** ingest + digest, uma vez. */
   runOnce(options?: DigestOptions): Promise<void>;
-  /** agenda os dois crons e fica de pé. Retorna uma função para parar. */
-  startLoop(): () => void;
+  /** agenda os dois crons e fica de pé. A função devolvida para os crons e espera o ciclo em andamento. */
+  startLoop(): () => Promise<void>;
   /** Contagem da fila, ou null se o store injetado não implementa `stats`. */
   status(): StoreStats | null;
   close(): void;

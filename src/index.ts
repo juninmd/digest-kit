@@ -32,6 +32,7 @@ export {
   redact,
   runModelChain,
   splitMessage,
+  stripUnknownLinks,
   titleKey,
   type CreateChatOptions,
   type FormatItemsOptions,
