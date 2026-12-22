@@ -59,7 +59,7 @@ There is no lint script. Runtime: Bun `>=1.1.0`; `./core` also runs on Node `>=2
 
 ## CI and publishing
 
-- `validate.yml` (PRs, `main`): dependency audit and secret scan from `base-actions`. It does not run `bun test`: run the tests and type check yourself.
+- `validate.yml` (PRs, `main`): secret scan, install, `build`, `bun run test` and dependency audit, from `base-actions`. It does not run `typecheck`: run it yourself.
 - `sast.yml`, `security.yml`, `comments-scan.yml`: Semgrep, Gitleaks and TruffleHog.
 - `publish.yml` (tag `v*`): type check, test, build and `npm publish` through npm Trusted Publishing (OIDC). The tag must equal `version` in `package.json`.
 - Internal actions: <!-- base-actions-main-policy -->
