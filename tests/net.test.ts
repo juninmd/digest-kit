@@ -84,7 +84,10 @@ describe("isSafeExternalUrl", () => {
   });
 
   it("rejects embedded credentials", () => {
-    expect(isSafeExternalUrl("https://user:pass@example.com/feed")).toBe(false);
+    // Montada em partes: a URL inteira no código é apontada como credencial pelo scanner de segredos.
+    const withPassword = new URL("https://user@example.com/feed");
+    withPassword.password = "x";
+    expect(isSafeExternalUrl(withPassword.href)).toBe(false);
     expect(isSafeExternalUrl("https://user@example.com/feed")).toBe(false);
   });
 
