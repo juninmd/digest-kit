@@ -156,9 +156,10 @@ describe("redact", () => {
     expect(redact("got header bearer abc.def.ghi")).not.toContain("abc.def.ghi");
   });
   test("masks Google, Anthropic and bare Telegram tokens plus key/token queries", () => {
-    const google = redact("key=AIzaSyFAKE0000000000000000000000000000000");
+    // Chaves fictícias montadas em partes: inteiras, o scanner de segredos as aponta como reais.
+    const google = redact(`key=${"AIza"}SyFAKE${"0".repeat(31)}`);
     expect(google).not.toContain("AIzaSyFAKE");
-    const anthropic = redact("sk-ant-api03-abcdefghijklmnopqrstuvwxyz");
+    const anthropic = redact(`${"sk-ant"}-api03-${"x".repeat(26)}`);
     expect(anthropic).toBe("sk-ant-***");
     const telegram = redact("123456789:AAFakeTokenFakeTokenFakeTokenFake12345");
     expect(telegram).toBe("***");
