@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { encodeParens } from "./markdown.ts";
 
 /** id estável de um item: hash do link. */
 export const idFor = (link: string) => createHash("sha1").update(link).digest("hex");
@@ -116,6 +117,25 @@ export function clean(raw: string | undefined, max = 500): string {
   return limit === 0 ? "" : collapse(raw, limit);
 }
 
+const FORMAT_TAG = /<\/?(?:a|abbr|b|br|code|em|i|mark|p|small|span|strong|sub|sup|u)\b[^>]*>/gi;
+const NAMED_ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+
+/**
+ * Título em uma linha, sem a formatação HTML e as entidades que muitos feeds
+ * deixam dentro de CDATA. Só tags de formatação saem: `Array<T>` é título válido.
+ */
+export function cleanTitle(raw: string | undefined): string {
+  return (raw ?? "")
+    .replace(FORMAT_TAG, " ")
+    .replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(amp|lt|gt|quot|apos|nbsp));/gi, (ref, dec, hex, name) => {
+      if (name) return NAMED_ENTITY[name.toLowerCase()] ?? ref;
+      const code = dec ? Number(dec) : Number.parseInt(hex, 16);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ref;
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /**
  * Quebra o texto em pedaços que cabem no limite do Telegram (4096),
  * sempre em fim de linha — nunca no meio de uma palavra.
@@ -173,12 +193,14 @@ export function formatItems(
  * Troca as referências `[n]` que o modelo escreveu pelo link do item n.
  * URL no prompt é paga duas vezes (entrada e saída) e o modelo às vezes a
  * reescreve errado; o número custa um token e o link sai exato do banco.
- * `[n](` já é um link Markdown e fica como está.
+ * `[1, 3]` vira um link por número; `[n](` já é um link Markdown e fica como está.
  */
 export function linkRefs(text: string, items: { link: string }[]): string {
-  return text.replace(/\[(\d{1,3})\](?!\()/g, (ref, n: string) => {
-    const link = items[Number(n) - 1]?.link;
-    return link ? `[${n}](${link})` : ref;
+  return text.replace(/\[(\d{1,3}(?:\s*[,;]\s*\d{1,3})*)\](?!\()/g, (ref, group: string) => {
+    const numbers = group.split(/\s*[,;]\s*/);
+    const links = numbers.map((n) => items[Number(n) - 1]?.link);
+    if (!links.every(Boolean)) return ref;
+    return numbers.map((n, i) => `[${n}](${encodeParens(links[i]!)})`).join(", ");
   });
 }
 

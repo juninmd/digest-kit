@@ -36,10 +36,11 @@ O `@juninmd/digest-kit` é uma biblioteca para quem mantém agentes de resumo di
 
 - `defineTopic` / `runAgent` / `createAgent`: definição do tópico e CLI padrão do agente (`--ingest`, `--digest`, `--loop`, `--status`, `--dry-run`, `--help`).
 - Ingestão de feeds RSS/Atom com falha isolada por feed, limite de itens (`MAX_ITEMS_PER_FEED`) e de leituras simultâneas (`FEED_CONCURRENCY`).
+- Feeds como eles vêm: ISO-8859-1, Atom só com `<summary>`, link relativo, título com HTML e changelog de uma página só (`#ancora` por entrada).
 - Persistência e deduplicação em SQLite (`bun:sqlite`), com id derivado do hash do link; cada feed é gravado em uma transação.
-- `--status` / `agent.status()` / `store.stats()`: pendentes, enviados e última coleta, sem tocar em feed, IA ou Telegram.
+- `--status` / `agent.status()` / `store.stats()`: pendentes, enviados, expirados e última coleta, sem tocar em feed, IA ou Telegram.
 - Chat com LLM só via LiteLLM (`AI_PROVIDER=litellm`, API OpenAI); `ollama` fica para rodar local.
-- Entrega no Telegram com quebra de mensagem longa; Markdown recusado (400) é reenviado como texto simples; se nenhum chat recebe, os itens continuam pendentes. Sem token, imprime no console.
+- Entrega no Telegram com quebra de mensagem longa; o Markdown comum do modelo (`**negrito**`, `## título`, `* item`, `snake_case`) é convertido para o dialeto do Telegram; Markdown recusado (400) é reenviado como texto simples; se nenhum chat recebe, os itens continuam pendentes. Sem token, imprime no console.
 - Hook `onDigest` (em `createAgent`/`runAgent`) para arquivar cada digest enviado em outro destino.
 - Busca vetorial e deduplicação semântica local via `sqlite-vec` (`createVectorStore` / `loadSqliteVec` com tabelas virtuais `vec0`), com métrica `l2`, `cosine` ou `l1` e gravação em lote (`upsertMany`).
 - Agendamento por cron (`node-cron`) para ingestão e digest.
@@ -69,9 +70,9 @@ src/
 ├── agent/          orquestração: agent.ts, cli.ts, args.ts, config.ts
 ├── sources/        entrada de conteúdo: feeds.ts, extract.ts
 ├── storage/        bun:sqlite: store.ts, vector.ts
-├── ai/             chat.ts, chain.ts, prose.ts
-├── delivery/       telegram.ts
-└── util/           text, json, net, retry, redact, concurrency
+├── ai/             litellm.ts (cliente), chat.ts (Config → cliente), chain.ts, prose.ts
+├── delivery/       telegram.ts, markdown.ts (Markdown comum → Telegram)
+└── util/           text, markdown, json, net, retry, redact, concurrency, env
 ```
 
 `storage/` é o único diretório que importa `bun:sqlite`, e nada alcançável a partir de `src/core.ts` pode importar `bun:*` nem `storage/`. `tests/architecture.test.ts` percorre o grafo de imports e falha se isso for quebrado; o mesmo teste congela a lista de exports da 0.4.0, que só pode crescer.
@@ -150,8 +151,8 @@ Seu agente já conta com comandos prontos:
 | `bun run src/index.ts` | Ciclo único completo: ingestão de feeds + geração do digest |
 | `bun run src/index.ts --ingest` | Apenas coleta novos itens dos feeds e grava no banco |
 | `bun run src/index.ts --digest` | Apenas resume itens pendentes e transmite a mensagem |
-| `bun run src/index.ts --loop` | Fica ativo em segundo plano executando os agendamentos cron; um disparo é ignorado se a execução anterior ainda não terminou |
-| `bun run src/index.ts --status` | Mostra a fila (pendentes, enviados, total, última coleta). Não busca feeds, não chama a IA e não envia nada |
+| `bun run src/index.ts --loop` | Fica ativo em segundo plano executando os agendamentos cron; um disparo é ignorado se a execução anterior ainda não terminou. `SIGTERM`/`SIGINT` espera o ciclo em andamento e fecha o banco |
+| `bun run src/index.ts --status` | Mostra a fila (pendentes, enviados, expirados, total, última coleta). Não busca feeds, não chama a IA e não envia nada |
 | `bun run src/index.ts --digest --dry-run` | Monta o digest e imprime, sem enviar e sem marcar itens (vale também sem modo) |
 | `bun run src/index.ts --help` | Mostra o uso; argumento desconhecido sai com código 2 sem rodar nada |
 
@@ -202,7 +203,7 @@ DB_PATH=./data/store.db bun run example -- --status
 
 ## ⚙️ Configuração (Variáveis de Ambiente)
 
-O Bun carrega arquivos `.env` automaticamente. Todas as variáveis possuem padrões seguros. Contagens (`MAX_ITEMS_PER_FEED`, `DIGEST_MAX_ITEMS`, `FEED_CONCURRENCY`) precisam ser inteiros >= 1; valor inválido volta ao padrão. Um `AI_PROVIDER` desconhecido é recusado com erro em vez de cair no Ollama.
+O Bun carrega arquivos `.env` automaticamente. Todas as variáveis possuem padrões seguros, e uma variável vazia (`DB_PATH=`) vale o padrão. Contagens (`MAX_ITEMS_PER_FEED`, `DIGEST_MAX_ITEMS`, `FEED_CONCURRENCY`) precisam ser inteiros >= 1; valor inválido volta ao padrão. Um `AI_PROVIDER` desconhecido é recusado com erro em vez de cair no Ollama.
 
 | Variável | Padrão | Descrição |
 |---|---|---|
@@ -237,13 +238,14 @@ O Bun carrega arquivos `.env` automaticamente. Todas as variáveis possuem padr�
 - **Deduplicação garantida:** Chave primária baseada em hash SHA-1 do link evita repetições.
 - **Isolamento de falhas:** Feeds fora do ar geram avisos em log sem interromper os demais (`mapSettled`, com no máximo `FEED_CONCURRENCY` leituras simultâneas).
 - **Gravação em lote:** Os itens de cada feed entram em uma transação: um commit por feed, não um por item.
-- **Fila sem acúmulo e sem repetição:** pendentes expiram (`PENDING_TTL_HOURS`), o link é normalizado antes do hash (sem `utm_*`, `www.`, barra final) e a mesma manchete de outro feed não entra duas vezes.
+- **Fila sem acúmulo e sem repetição:** pendentes expiram (`PENDING_TTL_HOURS`), o link é normalizado antes do hash (sem `utm_*`, `www.`, barra final) e a mesma manchete de dois feeds sai uma vez só por digest.
 - **Feeds condicionais:** ETag/Last-Modified são reenviados; feed sem mudança responde 304 sem corpo.
 - **Sem espera infinita:** Chamadas ao provedor de IA (`AI_TIMEOUT_MS`) e ao Telegram (30 s) têm limite de tempo.
 - **Sem digest em dobro no `--loop`:** Um disparo do cron é ignorado enquanto a execução anterior daquele ciclo ainda roda.
 - **Reserva sem IA:** Se a IA falhar ou retornar em branco, o agente entrega a lista bruta formatada para não perder o dia.
 - **Entrega por chat, não atômica:** o digest só marca os itens como digeridos se ao menos um chat recebeu a mensagem completa. Se um chat falhar depois de outro ter recebido, ele fica sem o digest; se um chat recebeu parte dos pedaços e falhou no meio, o próximo ciclo pode reenviar pedaços já entregues.
 - **Quebra de mensagens:** Textos que ultrapassam o limite do Telegram são fatiados em quebras de linha naturais.
+- **Links só dos itens:** título e resumo de feed vão ao modelo marcados como dados, e um link que não é de um item do ciclo é removido da resposta (`stripUnknownLinks`). `allowExtraLinks: true` no tópico desliga a remoção.
 - **Proteção de credenciais:** Erros retornados por APIs externas passam por `redact()` para evitar vazamento acidental de tokens e chaves em logs.
 
 ---
@@ -365,7 +367,7 @@ A métrica é fixada na criação da tabela. Abrir uma tabela existente pedindo 
 
 ```bash
 bun install --frozen-lockfile
-bun test          # suíte de testes, sem rede e sem efeitos colaterais
+bun test          # suíte de testes, sem rede externa; tests/e2e.test.ts roda a CLI real contra um servidor local
 bun run build     # Compila dist/core.js e dist/core.d.ts para Node.js
 bun run typecheck # Checagem estrita de tipos TypeScript
 bun run bench     # Benchmark dos caminhos quentes (ver docs/BENCHMARK.md)
@@ -433,11 +435,13 @@ spec:
 
 ## ⚠️ Limitações conhecidas
 
-- `--loop` não registra handlers de `SIGINT`/`SIGTERM`: em encerramento de pod o processo sai sem `agent.close()` explícito. Prefira CronJobs com `--ingest`/`--digest` para desligamento limpo.
+- No encerramento do `--loop`, o ciclo em andamento precisa terminar dentro do `terminationGracePeriodSeconds` do pod (30 s por padrão); se a IA demorar mais que isso, o Kubernetes mata o processo e os itens ficam para o próximo digest.
 - A entrega no Telegram não é transacional entre chats ou pedaços (ver [Garantias e Resiliência](#-garantias-e-resiliência)); só há uma nova tentativa automática para HTTP 429.
 - `isSafeExternalUrl`/`isSafeExternalUrlResolved` não impedem DNS rebinding entre a checagem e o fetch; use egress filtering como controle complementar.
 - Se a IA falhar, o digest entrega a lista bruta; não há nova tentativa da chamada de IA no mesmo ciclo.
-- Links vindos da saída do modelo não passam por allowlist: um feed comprometido pode induzir o modelo a citar URLs arbitrárias.
+- `stripUnknownLinks` não vê domínio escrito sem `https://` nem `www.` (`exemplo.com/x`), que o Telegram pode transformar em link.
+- A mesma manchete vinda de outro feed só é descartada se as duas estiverem pendentes juntas; se a segunda chegar depois do envio, ela sai no digest seguinte.
+- `PENDING_TTL_HOURS` (48) descarta pendentes antes de um digest semanal: aumente junto com o intervalo do `CRON_DIGEST`.
 
 ---
 

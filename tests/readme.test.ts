@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const readme = readFileSync(resolve(import.meta.dir, "../README.md"), "utf8");
@@ -20,5 +20,23 @@ describe("README ↔ código", () => {
 
   test("não exige NPM_TOKEN no publish", () => {
     expect(readme).not.toContain("NPM_TOKEN");
+  });
+});
+
+describe("AGENTS.md ↔ código", () => {
+  const root = resolve(import.meta.dir, "..");
+  const agents = readFileSync(resolve(root, "AGENTS.md"), "utf8");
+
+  test("todo arquivo de src/ aparece no mapa", () => {
+    const files = readdirSync(resolve(root, "src"), { recursive: true }).map(String).filter((f) => f.endsWith(".ts"));
+    expect(files.length).toBeGreaterThan(15);
+    // Os de util/ são listados só pelo nome.
+    expect(files.filter((f) => !agents.includes(`\`${f.startsWith("util/") ? f.slice(5) : `src/${f}`}\``))).toEqual([]);
+  });
+
+  test("todo caminho citado existe", () => {
+    const paths = [...agents.matchAll(/`((?:src|tests|docs|bench|examples)\/[\w./-]*)`/g)].map((m) => m[1]!);
+    expect(paths.length).toBeGreaterThan(20);
+    expect(paths.filter((p) => !existsSync(resolve(root, p)))).toEqual([]);
   });
 });

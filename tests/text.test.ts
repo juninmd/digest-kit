@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clean, formatItems, idFor, splitMessage } from "../src/util/text.ts";
+import { clean, formatItems, idFor, linkRefs, splitMessage } from "../src/util/text.ts";
 import { redact } from "../src/util/redact.ts";
 
 describe("clean", () => {
@@ -174,5 +174,19 @@ describe("normalizeLink / linkRefs / titleKey", () => {
   test("titleKey compara manchetes sem acento nem pontuação", () => {
     const { titleKey } = require("../src/util/text.ts");
     expect(titleKey("Ação: preço SOBE!")).toBe(titleKey("acao   preco sobe"));
+  });
+});
+
+describe("linkRefs", () => {
+  const items = [{ link: "https://a.example/Bun_(software)" }, { link: "https://a.example/2" }];
+
+  test("parênteses da URL não fecham o link antes da hora", () => {
+    expect(linkRefs("x [1]", items)).toBe("x [1](https://a.example/Bun_%28software%29)");
+  });
+
+  test("[1, 2] vira um link por número; número que não existe fica como está", () => {
+    expect(linkRefs("x [2, 1] y [9] z [1, 9]", items)).toBe(
+      "x [2](https://a.example/2), [1](https://a.example/Bun_%28software%29) y [9] z [1, 9]",
+    );
   });
 });

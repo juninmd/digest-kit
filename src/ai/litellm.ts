@@ -1,4 +1,5 @@
 import type { ChatUsage } from "../types.ts";
+import { splitList } from "../util/env.ts";
 import { extractJsonObject } from "../util/json.ts";
 import { redact } from "../util/redact.ts";
 import { isRateLimitError } from "../util/retry.ts";
@@ -57,19 +58,10 @@ const DEFAULT_MAX_TOKENS = 2048;
 /** 429 é transitório: uma nova tentativa no mesmo modelo antes de passar ao próximo. */
 const RATE_LIMIT_RETRY = { attempts: 2, baseMs: 2000, isRetryable: isRateLimitError };
 
-const list = (value: string | undefined) =>
-  (value ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-
 const tokens = (n: unknown): number => (typeof n === "number" && Number.isFinite(n) ? n : 0);
 
-/** `http://x:4000`, `http://x:4000/` e `http://x:4000/v1` viram o mesmo endpoint. */
-function completionsUrl(baseUrl: string): string {
-  const base = baseUrl.replace(/\/+$/, "");
-  return `${base}/chat/completions`;
-}
+/** Alguns modelos abertos devolvem o raciocínio dentro da resposta; ele não é para o leitor. */
+const withoutThinking = (text: string): string => text.replace(/^\s*<think>[\s\S]*?<\/think>/i, "").trim();
 
 /**
  * Cliente único para o LiteLLM (API OpenAI): timeout, teto de tokens,
@@ -89,11 +81,12 @@ export function createLiteLLM(
   const baseUrl = options.baseUrl ?? env.AI_BASE_URL ?? "";
   const apiKey = options.apiKey ?? env.AI_API_KEY ?? "";
   const model = options.model ?? env.AI_MODEL ?? "";
-  const fallbackModels = options.fallbackModels ?? list(env.AI_FALLBACK_MODELS);
+  const fallbackModels = options.fallbackModels ?? splitList(env.AI_FALLBACK_MODELS);
   const doFetch = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
   if (!baseUrl) throw new Error("createLiteLLM: baseUrl (ou AI_BASE_URL) é obrigatório");
   if (!model) throw new Error("createLiteLLM: model (ou AI_MODEL) é obrigatório");
-  const url = completionsUrl(baseUrl);
+  // O LiteLLM responde com e sem `/v1`; só a barra final atrapalha.
+  const url = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
 
   async function call(m: string, system: string, user: string, o: LiteLLMCallOptions): Promise<string> {
     const timeoutMs = o.timeoutMs ?? options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -133,7 +126,7 @@ export function createLiteLLM(
         inputTokens: tokens(body.usage.prompt_tokens),
         outputTokens: tokens(body.usage.completion_tokens),
       });
-    return body.choices?.[0]?.message?.content?.trim() ?? "";
+    return withoutThinking(body.choices?.[0]?.message?.content ?? "");
   }
 
   async function chat(system: string, user: string, o: LiteLLMCallOptions = {}): Promise<string> {

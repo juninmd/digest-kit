@@ -44,7 +44,7 @@ $ bun run example -- --digest --dry-run
 
 # Nome de provedor digitado errado: erro explicito em vez de cair no Ollama.
 $ AI_PROVIDER=opnai bun run example -- --digest --dry-run
-[digest] IA falhou (Error: AI_PROVIDER desconhecido: "opnai" (use ollama, openai, anthropic, google ou compatible)) — enviando lista bruta
+[digest] IA falhou (Error: AI_PROVIDER desconhecido: "opnai" (use litellm, ou ollama para rodar local)) — enviando lista bruta
 [digest] dry-run: nada enviado, itens continuam pendentes
 
 # Argumento desconhecido: imprime o uso e sai com codigo 2, sem abrir o banco.

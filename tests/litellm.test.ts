@@ -98,3 +98,8 @@ describe("createLiteLLM", () => {
     expect(() => createLiteLLM({ baseUrl: "http://l" }, {})).toThrow("model");
   });
 });
+
+test("raciocínio em <think> não chega ao leitor", async () => {
+  const { fetch } = fakeFetch(() => ok("<think>\nvou resumir\n</think>\n\nResumo"));
+  expect(await createLiteLLM({ baseUrl: "http://l", model: "m", fetch }, {}).chat("s", "u")).toBe("Resumo");
+});

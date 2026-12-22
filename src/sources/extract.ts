@@ -45,6 +45,16 @@ const BOILERPLATE_SELECTOR = [
 
 const PROTECTED_TAGS = new Set(["html", "body", "main", "article"]);
 
+const LEADING_HEAD =
+  /^\s*(?:<!doctype[^>]*>)?\s*(?:<html\b[^>]*>)?\s*(?:<head\b[^>]*>([\s\S]*?)<\/head>|(<title\b[\s\S]*?<\/title>))?/i;
+
+/** HTML allows omitting `<html>`, `<head>` and `<body>`; linkedom does not fill them in and Readability crashes. */
+function asDocument(html: string): string {
+  if (/<body[\s>]/i.test(html)) return html;
+  const [prefix, head, title] = LEADING_HEAD.exec(html) ?? [""];
+  return `<!DOCTYPE html><html><head>${head ?? title ?? ""}</head><body>${html.slice(prefix.length)}</body></html>`;
+}
+
 /**
  * Extracts the primary article content and metadata from an HTML string,
  * removing boilerplate (nav, ads, footers, scripts) and converting the main
@@ -56,12 +66,7 @@ export function extractArticleFromHtml(
 ): ExtractedArticle | null {
   if (!html || typeof html !== "string") return null;
 
-  const rawHtml =
-    html.includes("<html") || html.includes("<body")
-      ? html
-      : `<!DOCTYPE html><html><body>${html}</body></html>`;
-
-  const { document } = parseHTML(rawHtml);
+  const { document } = parseHTML(asDocument(html));
 
   // Pre-strip noise tags before Readability and Turndown
   // Page-state classes on the wrapper ("cookie-notice-open") must not wipe the article itself.
@@ -93,22 +98,23 @@ export function extractArticleFromHtml(
     });
   }
 
-  if (parsed?.content) {
-    const textLen = parsed.textContent?.trim().length ?? 0;
-    if (!options.charThreshold || textLen >= options.charThreshold) {
-      const markdown = turndown.turndown(parsed.content).trim();
-      if (markdown.length > 0) {
-        return {
-          title: parsed.title || null,
-          byline: parsed.byline || null,
-          excerpt: parsed.excerpt || null,
-          siteName: parsed.siteName || null,
-          publishedTime: parsed.publishedTime || null,
-          contentMarkdown: markdown,
-          charCount: markdown.length,
-        };
-      }
-    }
+  const toArticle = (content: string, meta: Partial<ExtractedArticle>): ExtractedArticle | null => {
+    const contentMarkdown = turndown.turndown(content).trim();
+    if (!contentMarkdown) return null;
+    return {
+      title: meta.title || null,
+      byline: meta.byline || null,
+      excerpt: meta.excerpt || null,
+      siteName: meta.siteName || null,
+      publishedTime: meta.publishedTime || null,
+      contentMarkdown,
+      charCount: contentMarkdown.length,
+    };
+  };
+
+  if (parsed?.content && (parsed.textContent?.trim().length ?? 0) >= (options.charThreshold ?? 0)) {
+    const article = toArticle(parsed.content, parsed as Partial<ExtractedArticle>);
+    if (article) return article;
   }
 
   if (options.fallbackToBody) {
@@ -116,22 +122,7 @@ export function extractArticleFromHtml(
       document.querySelector("article") ??
       document.querySelector("main") ??
       document.querySelector("body");
-
-    if (target?.innerHTML?.trim()) {
-      const markdown = turndown.turndown(target.innerHTML).trim();
-      if (markdown.length > 0) {
-        const titleEl = document.querySelector("title");
-        return {
-          title: titleEl?.textContent?.trim() || null,
-          byline: null,
-          excerpt: null,
-          siteName: null,
-          publishedTime: null,
-          contentMarkdown: markdown,
-          charCount: markdown.length,
-        };
-      }
-    }
+    return toArticle(target?.innerHTML ?? "", { title: document.querySelector("title")?.textContent?.trim() });
   }
 
   return null;

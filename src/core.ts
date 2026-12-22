@@ -14,6 +14,7 @@ export {
   hasPromptLeak,
   isPollutedProse,
   looksGarbled,
+  stripUnknownLinks,
 } from "./ai/prose.ts";
 export {
   type ExtractArticleOptions,

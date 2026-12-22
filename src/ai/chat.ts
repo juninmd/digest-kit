@@ -23,7 +23,7 @@ export function createChat(config: Config, { onUsage }: CreateChatOptions = {}):
         maxTokens: config.aiMaxTokens,
         // O Ollama local não precisa (e versões antigas recusam campos desconhecidos).
         reasoningEffort: local ? "" : (config.aiReasoningEffort ?? ""),
-        timeoutMs: config.aiTimeoutMs ?? 300_000,
+        timeoutMs: config.aiTimeoutMs,
         provider: config.aiProvider,
         onUsage,
       },

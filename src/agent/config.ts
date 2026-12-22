@@ -1,6 +1,5 @@
 import type { AiProvider, Config } from "../types.ts";
-
-export const DEFAULT_FEED_CONCURRENCY = 8;
+import { readText, splitList } from "../util/env.ts";
 
 const readNumber = (value: string | undefined, fallback: number): number => {
   const n = value === undefined || value === "" ? Number.NaN : Number(value);
@@ -22,11 +21,9 @@ const readDuration = (value: string | undefined, fallback: number): number => {
   return n >= 0 ? n : fallback;
 };
 
-const readList = (value: string | undefined): string[] =>
-  (value ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+/** `{ dbPath: undefined }` é o mesmo que não passar `dbPath`: não pode apagar o padrão. */
+const defined = (overrides: Partial<Config>): Partial<Config> =>
+  Object.fromEntries(Object.entries(overrides).filter(([, value]) => value !== undefined));
 
 /**
  * Resolve a configuração a partir do ambiente (Bun carrega .env sozinho).
@@ -35,46 +32,44 @@ const readList = (value: string | undefined): string[] =>
 export function loadConfig(
   overrides: Partial<Config> = {},
   env: Record<string, string | undefined> = process.env,
-): Config {
-  const base: Config = {
+): Required<Config> {
+  const base: Omit<Required<Config>, "cronTimezone"> = {
     // Vazio (`AI_PROVIDER=` no .env) conta como não definido; um nome errado é
     // mantido como veio para o createChat recusar com uma mensagem clara.
-    aiProvider: (env.AI_PROVIDER?.trim().toLowerCase() || "ollama") as AiProvider,
-    aiBaseUrl: env.AI_BASE_URL ?? "",
-    aiKey: env.AI_API_KEY ?? "",
-    aiModel: env.AI_MODEL ?? "",
+    aiProvider: readText(env.AI_PROVIDER, "ollama").toLowerCase() as AiProvider,
+    aiBaseUrl: readText(env.AI_BASE_URL),
+    aiKey: readText(env.AI_API_KEY),
+    aiModel: readText(env.AI_MODEL),
     aiTemperature: readNumber(env.AI_TEMPERATURE, 0.4),
     aiMaxTokens: readCount(env.AI_MAX_TOKENS, 2048),
     aiTimeoutMs: readDuration(env.AI_TIMEOUT_MS, 300_000),
-    aiFallbackModels: readList(env.AI_FALLBACK_MODELS),
+    aiFallbackModels: splitList(env.AI_FALLBACK_MODELS),
     // "none"/"off" desligam para provedores que recusam o campo.
-    aiReasoningEffort: /^(none|off|false|0)$/i.test(env.AI_REASONING_EFFORT?.trim() ?? "")
-      ? ""
-      : env.AI_REASONING_EFFORT?.trim() || "low",
+    aiReasoningEffort: readText(env.AI_REASONING_EFFORT, "low").replace(/^(none|off|false|0)$/i, ""),
 
-    ollamaBaseUrl: env.OLLAMA_BASE_URL ?? "http://localhost:11434/v1",
-    ollamaModel: env.OLLAMA_MODEL ?? "llama3.2",
+    ollamaBaseUrl: readText(env.OLLAMA_BASE_URL, "http://localhost:11434/v1"),
+    ollamaModel: readText(env.OLLAMA_MODEL, "llama3.2"),
 
-    telegramToken: env.TELEGRAM_BOT_TOKEN ?? "",
-    telegramChatIds: readList(env.TELEGRAM_CHAT_IDS ?? env.TELEGRAM_CHAT_ID),
+    telegramToken: readText(env.TELEGRAM_BOT_TOKEN),
+    telegramChatIds: splitList(readText(env.TELEGRAM_CHAT_IDS, env.TELEGRAM_CHAT_ID)),
 
-    cronIngestion: env.CRON_INGESTION ?? "*/30 * * * *",
-    cronDigest: env.CRON_DIGEST ?? "0 11 * * *",
+    cronIngestion: readText(env.CRON_INGESTION, "*/30 * * * *"),
+    cronDigest: readText(env.CRON_DIGEST, "0 11 * * *"),
 
-    dbPath: env.DB_PATH ?? "./data/store.db",
+    dbPath: readText(env.DB_PATH, "./data/store.db"),
     maxItemsPerFeed: readCount(env.MAX_ITEMS_PER_FEED, 20),
     digestMaxItems: readCount(env.DIGEST_MAX_ITEMS, 12),
     feedTimeoutMs: readDuration(env.FEED_TIMEOUT_MS, 12000),
-    feedConcurrency: readCount(env.FEED_CONCURRENCY, DEFAULT_FEED_CONCURRENCY),
-    timezone: env.TZ_DISPLAY ?? "America/Sao_Paulo",
-    locale: env.LOCALE ?? "pt-BR",
+    feedConcurrency: readCount(env.FEED_CONCURRENCY, 8),
+    timezone: readText(env.TZ_DISPLAY, "America/Sao_Paulo"),
+    locale: readText(env.LOCALE, "pt-BR"),
     pendingTtlHours: readDuration(env.PENDING_TTL_HOURS, 48),
     maxItemsPerSource: readCount(env.MAX_ITEMS_PER_SOURCE, 4),
-    digestLinkRefs: !/^(0|false|no|off)$/i.test(env.DIGEST_LINK_REFS?.trim() ?? ""),
+    digestLinkRefs: !/^(0|false|no|off)$/i.test(readText(env.DIGEST_LINK_REFS)),
     retentionDays: readDuration(env.RETENTION_DAYS, 30),
   };
-  const config = { ...base, ...overrides };
+  const config = { ...base, ...defined(overrides) } as typeof base;
   // Sem fuso, "0 11 * * *" disparava às 11h UTC do contêiner (8h em Brasília),
   // enquanto o cabeçalho do digest usa TZ_DISPLAY.
-  return { ...config, cronTimezone: overrides.cronTimezone ?? (env.CRON_TZ?.trim() || config.timezone) };
+  return { ...config, cronTimezone: overrides.cronTimezone ?? readText(env.CRON_TZ, config.timezone) };
 }

@@ -1,3 +1,6 @@
+import { BARE_URL, MD_LINK } from "../util/markdown.ts";
+import { normalizeLink } from "../util/text.ts";
+
 // Detectors against drifted fallbacks; defaults target pt-BR prose.
 
 const MODEL_ARTIFACT_TOKENS = /<unk>|<pad>|\[UNK\]|<\/?s>|�/i;
@@ -36,4 +39,35 @@ export function looksGarbled(text: string): boolean {
 /** Low-false-positive gate: model text that must never reach a reader. */
 export function isPollutedProse(text: string): boolean {
   return hasPromptLeak(text) || hasModelArtifacts(text);
+}
+
+const ANY_LINK = new RegExp(`${MD_LINK}|${BARE_URL}`, "gi");
+const REMOVED_LINK = "(link removido)";
+
+/**
+ * Tira do texto do modelo todo link que não está em `allowedLinks`: um feed
+ * malicioso pode induzir o modelo a escrever a URL que quiser. `[texto](url)`
+ * vira `texto`; URL solta vira um aviso. A comparação é a de `normalizeLink`.
+ */
+export function stripUnknownLinks(
+  body: string,
+  allowedLinks: readonly string[],
+  onRemove?: (url: string) => void,
+): string {
+  const allowed = new Set(allowedLinks.map(normalizeLink));
+  const isAllowed = (url: string) => /^https?:\/\//i.test(url) && allowed.has(normalizeLink(url));
+  const strip = (text: string): string =>
+    text.replace(ANY_LINK, (match: string, label?: string, target?: string) => {
+      if (target !== undefined) {
+        if (isAllowed(target)) return match;
+        onRemove?.(target);
+        // O texto do link também pode ser uma URL.
+        return strip(label ?? "");
+      }
+      const url = match.replace(/[.,;:!?'_]+$/, "");
+      if (isAllowed(url) || isAllowed(match)) return match;
+      onRemove?.(url);
+      return REMOVED_LINK + match.slice(url.length);
+    });
+  return strip(body);
 }
