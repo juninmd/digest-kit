@@ -66,6 +66,15 @@ describe("loadConfig", () => {
     expect(loadConfig({}, { TZ_DISPLAY: "Europe/Lisbon", CRON_TZ: "UTC" }).cronTimezone).toBe("UTC");
     expect(loadConfig({ timezone: "Asia/Tokyo" }, {}).cronTimezone).toBe("Asia/Tokyo");
   });
+
+  test("recusa fuso, locale e cron inválidos já no loadConfig", () => {
+    expect(() => loadConfig({}, { TZ_DISPLAY: "Foo/Bar" })).toThrow('TZ_DISPLAY inválido: "Foo/Bar"');
+    expect(() => loadConfig({}, { TZ_DISPLAY: "UTC", CRON_TZ: "Foo/Bar" })).toThrow('CRON_TZ inválido');
+    expect(() => loadConfig({}, { LOCALE: "xx_BAD" })).toThrow('LOCALE inválido: "xx_BAD"');
+    expect(() => loadConfig({}, { CRON_INGESTION: "61 * * * *" })).toThrow("CRON_INGESTION inválido");
+    expect(() => loadConfig({}, { CRON_DIGEST: "não é cron" })).toThrow("CRON_DIGEST inválido");
+    expect(() => loadConfig({ timezone: "Foo/Bar" }, {})).toThrow('timezone inválido: "Foo/Bar"');
+  });
 });
 
 describe("variável vazia ou override undefined", () => {

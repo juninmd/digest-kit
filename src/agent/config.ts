@@ -1,5 +1,26 @@
+import cron from "node-cron";
 import type { AiProvider, Config } from "../types.ts";
 import { readText, splitList } from "../util/env.ts";
+
+function assertTimeZone(value: string, label: string): void {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+  } catch {
+    throw new Error(`${label} inválido: "${value}"`);
+  }
+}
+
+function assertLocale(value: string, label: string): void {
+  try {
+    Intl.getCanonicalLocales(value);
+  } catch {
+    throw new Error(`${label} inválido: "${value}"`);
+  }
+}
+
+function assertCron(expression: string, label: string): void {
+  if (!cron.validate(expression)) throw new Error(`${label} inválido: "${expression}"`);
+}
 
 const readNumber = (value: string | undefined, fallback: number): number => {
   const n = value === undefined || value === "" ? Number.NaN : Number(value);
@@ -69,7 +90,16 @@ export function loadConfig(
     retentionDays: readDuration(env.RETENTION_DAYS, 30),
   };
   const config = { ...base, ...defined(overrides) } as typeof base;
+  assertTimeZone(config.timezone, overrides.timezone !== undefined ? "timezone" : "TZ_DISPLAY");
+  assertLocale(config.locale, overrides.locale !== undefined ? "locale" : "LOCALE");
+  assertCron(config.cronIngestion, overrides.cronIngestion !== undefined ? "cronIngestion" : "CRON_INGESTION");
+  assertCron(config.cronDigest, overrides.cronDigest !== undefined ? "cronDigest" : "CRON_DIGEST");
   // Sem fuso, "0 11 * * *" disparava às 11h UTC do contêiner (8h em Brasília),
   // enquanto o cabeçalho do digest usa TZ_DISPLAY.
-  return { ...config, cronTimezone: overrides.cronTimezone ?? readText(env.CRON_TZ, config.timezone) };
+  const cronTimezone = overrides.cronTimezone ?? readText(env.CRON_TZ, config.timezone);
+  assertTimeZone(
+    cronTimezone,
+    overrides.cronTimezone !== undefined ? "cronTimezone" : readText(env.CRON_TZ) ? "CRON_TZ" : "TZ_DISPLAY",
+  );
+  return { ...config, cronTimezone };
 }

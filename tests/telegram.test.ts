@@ -48,11 +48,14 @@ describe("createSend", () => {
   });
 
   test("o log de erro de rede não vaza o token", async () => {
-    const f = fakeFetch(() => new Error("falhou https://api.telegram.org/bot123:abc/sendMessage"));
+    const token = "123456789:AAFakeToken123456789012345678901234";
+    const f = fakeFetch(() => new Error(`falhou https://api.telegram.org/bot${token}/sendMessage`));
     const logs: string[] = [];
     const send = createSend(config(["1"]), (m) => logs.push(m), f.impl);
-    await expect(send("oi")).rejects.toThrow();
-    expect(logs.join("\n")).not.toContain("123:abc");
+    const thrown = await send("oi").catch((e: unknown) => e);
+    expect(thrown).toBeInstanceOf(Error);
+    expect(String(thrown)).not.toContain(token);
+    expect(logs.join("\n")).not.toContain(token);
   });
 
   test("sem token imprime no console e não lança", async () => {

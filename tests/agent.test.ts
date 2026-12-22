@@ -92,6 +92,19 @@ describe("ingest", () => {
     expect(h.logs.some((l) => l.includes('feed "Feed A" falhou'))).toBe(true);
   });
 
+  test("a mensagem de erro do feed é redigida antes do log", async () => {
+    const token = "123456789:AAFakeToken123456789012345678901234";
+    const h = harness({});
+    const agent = createAgent(topic, {
+      ...h.deps,
+      fetchFeed: async () => {
+        throw new Error(`falhou https://api.telegram.org/bot${token}/sendMessage`);
+      },
+    });
+    await agent.ingest();
+    expect(h.logs.join("\n")).not.toContain(token);
+  });
+
   test("respeita maxItemsPerFeed", async () => {
     const h = harness({ "Feed A": [item(1), item(2), item(3), item(4)] });
     const agent = createAgent(topic, {
