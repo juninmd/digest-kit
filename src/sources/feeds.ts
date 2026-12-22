@@ -1,5 +1,5 @@
 import Parser from "rss-parser";
-import type { Config, FetchFeedFn } from "../types.ts";
+import type { Config, FetchFeedFn, ParsedFeedItem } from "../types.ts";
 
 // Vários feeds (Open Library, alguns portais) recusam requisição sem User-Agent.
 // Sem número de versão: ele já tinha ficado para trás uma vez ("0.2" na 0.4).
@@ -8,6 +8,30 @@ const USER_AGENT = "digest-kit (+https://github.com/juninmd/digest-kit)";
 interface Validators {
   etag?: string;
   lastModified?: string;
+}
+
+/**
+ * `res.text()` lê tudo como UTF-8 e estraga os acentos de feed em ISO-8859-1.
+ * Vale o charset do Content-Type e, sem ele, o da declaração `<?xml encoding>`.
+ */
+async function readXml(res: Response): Promise<string> {
+  const bytes = await res.arrayBuffer();
+  const declared =
+    /charset\s*=\s*["']?([\w-]+)/i.exec(res.headers.get("content-type") ?? "")?.[1] ??
+    /^[^>]*\bencoding\s*=\s*["']([\w-]+)/i.exec(new TextDecoder("latin1").decode(bytes.slice(0, 200)))?.[1];
+  let decoder = new TextDecoder();
+  try {
+    if (declared) decoder = new TextDecoder(declared as "utf-8");
+  } catch {
+    // Charset que o runtime não conhece: UTF-8 é o melhor palpite.
+  }
+  return decoder.decode(bytes);
+}
+
+/** Atom só com `<summary>` e RSS só com `<content:encoded>` não preenchem `contentSnippet`. */
+function withSnippet(item: ParsedFeedItem & Record<string, unknown>): ParsedFeedItem {
+  const text = [item.contentSnippet, item.content, item.summary, item["content:encodedSnippet"], item["content:encoded"]];
+  return { ...item, contentSnippet: text.find((t): t is string => typeof t === "string" && t.trim() !== "") };
 }
 
 /**
@@ -38,10 +62,10 @@ export function createFetchFeed(config: Config, fetchImpl: typeof fetch = fetch)
     if (res.status === 304) return [];
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
-    const parsed = await parser.parseString(await res.text());
+    const parsed = await parser.parseString(await readXml(res));
     const etag = res.headers.get("etag") ?? undefined;
     const lastModified = res.headers.get("last-modified") ?? undefined;
     if (etag || lastModified) validators.set(feed.url, { etag, lastModified });
-    return parsed.items ?? [];
+    return (parsed.items ?? []).map(withSnippet);
   };
 }

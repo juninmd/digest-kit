@@ -83,39 +83,32 @@ describe("createSend", () => {
 });
 
 describe("createSend 429", () => {
-  test("respeita retry_after e reenvia uma vez", async () => {
-    const waits: number[] = [];
-    let n = 0;
-    const impl = (async () => {
-      n++;
-      return n === 1
-        ? new Response(JSON.stringify({ ok: false, parameters: { retry_after: 3 } }), { status: 429 })
-        : new Response("{}", { status: 200 });
-    }) as unknown as typeof fetch;
-    await createSend(config(["1"]), () => {}, impl, async (ms) => {
-      waits.push(ms);
-    })("oi");
-    expect(n).toBe(2);
-    expect(waits).toEqual([3000]);
-  });
+  const limited = (seconds: number) =>
+    new Response(JSON.stringify({ ok: false, parameters: { retry_after: seconds } }), { status: 429 });
 
-  test("429 no reenvio como texto simples também espera e reenvia", async () => {
+  /** Envia "*quebrado" contra respostas em sequência e devolve os modos usados e as esperas. */
+  async function sendAgainst(responses: Response[]) {
     const waits: number[] = [];
     const modes: (string | undefined)[] = [];
-    let plain = 0;
     const impl = (async (_url: string, init: RequestInit) => {
-      const mode = (JSON.parse(String(init.body)) as { parse_mode?: string }).parse_mode;
-      modes.push(mode);
-      if (mode) return new Response("Bad Request: can't parse entities", { status: 400 });
-      plain++;
-      return plain === 1
-        ? new Response(JSON.stringify({ ok: false, parameters: { retry_after: 2 } }), { status: 429 })
-        : new Response("{}", { status: 200 });
+      modes.push((JSON.parse(String(init.body)) as { parse_mode?: string }).parse_mode);
+      return responses.shift() ?? new Response("{}", { status: 200 });
     }) as unknown as typeof fetch;
     await createSend(config(["1"]), () => {}, impl, async (ms) => {
       waits.push(ms);
     })("*quebrado");
-    expect(modes).toEqual(["Markdown", undefined, undefined]);
-    expect(waits).toEqual([2000]);
+    return { waits, modes };
+  }
+
+  test("respeita retry_after e reenvia uma vez", async () => {
+    expect(await sendAgainst([limited(3)])).toEqual({ waits: [3000], modes: ["Markdown", "Markdown"] });
+  });
+
+  test("429 no reenvio como texto simples também espera e reenvia", async () => {
+    const refused = new Response("Bad Request: can't parse entities", { status: 400 });
+    expect(await sendAgainst([refused, limited(2)])).toEqual({
+      waits: [2000],
+      modes: ["Markdown", undefined, undefined],
+    });
   });
 });

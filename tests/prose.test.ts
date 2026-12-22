@@ -5,6 +5,7 @@ import {
   hasPromptLeak,
   isPollutedProse,
   looksGarbled,
+  stripUnknownLinks,
 } from "../src/ai/prose.ts";
 
 describe("prose guards", () => {
@@ -34,5 +35,25 @@ describe("prose guards", () => {
 
   test("isPollutedProse ignores empty text", () => {
     expect(isPollutedProse("")).toBe(false);
+  });
+});
+
+describe("stripUnknownLinks", () => {
+  const allowed = ["https://news.example/a?id=1", "https://pt.wikipedia.org/wiki/Bun_(software)"];
+  test.each([
+    ["permitido fica", "[a](https://news.example/a?id=1)", "[a](https://news.example/a?id=1)"],
+    ["host em maiúscula e utm_ são o mesmo link", "https://NEWS.example/a?id=1&utm_source=x.", "https://NEWS.example/a?id=1&utm_source=x."],
+    ["parênteses na URL", "[b](https://pt.wikipedia.org/wiki/Bun_(software))", "[b](https://pt.wikipedia.org/wiki/Bun_(software))"],
+    ["[texto](url) vira texto", "veja [aqui](https://evil.example/x)!", "veja aqui!"],
+    ["URL solta", "veja https://evil.example/x.", "veja (link removido)."],
+    ["www sem esquema", "veja www.evil.example/x", "veja (link removido)"],
+    ["outro esquema", "[x](tg://news.example/a?id=1)", "x"],
+    ["outra porta", "https://news.example:8443/a?id=1", "(link removido)"],
+    ["host real depois do @", "https://news.example@evil.example/a?id=1", "(link removido)"],
+    ["redirect aberto no mesmo caminho", "https://news.example/a?id=1&next=evil", "(link removido)"],
+    ["texto do link que também é URL", "[https://evil.example](https://evil.example)", "(link removido)"],
+    ["referência fica para o linkRefs", "ver [1]", "ver [1]"],
+  ])("%s", (_name, input, output) => {
+    expect(stripUnknownLinks(input, allowed)).toBe(output);
   });
 });

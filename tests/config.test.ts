@@ -76,3 +76,19 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ timezone: "Foo/Bar" }, {})).toThrow('timezone inválido: "Foo/Bar"');
   });
 });
+
+describe("variável vazia ou override undefined", () => {
+  test("`VAR=` no .env vale o padrão", () => {
+    const names = ["DB_PATH", "TZ_DISPLAY", "LOCALE", "CRON_INGESTION", "CRON_DIGEST", "CRON_TZ", "OLLAMA_BASE_URL", "OLLAMA_MODEL"];
+    const empty = Object.fromEntries(names.map((name) => [name, ""]));
+    expect(loadConfig({}, empty)).toEqual(loadConfig({}, {}));
+  });
+
+  test("TELEGRAM_CHAT_IDS vazio não esconde TELEGRAM_CHAT_ID", () => {
+    expect(loadConfig({}, { TELEGRAM_CHAT_IDS: "", TELEGRAM_CHAT_ID: "9" }).telegramChatIds).toEqual(["9"]);
+  });
+
+  test("override undefined não apaga o padrão", () => {
+    expect(loadConfig({ dbPath: undefined, maxItemsPerFeed: undefined }, {})).toEqual(loadConfig({}, {}));
+  });
+});

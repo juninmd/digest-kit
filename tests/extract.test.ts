@@ -155,3 +155,17 @@ describe("keepUrls: false", () => {
     expect(lean.charCount).toBeLessThan(full.charCount);
   });
 });
+
+describe("HTML com tags opcionais omitidas ou em maiúsculas", () => {
+  const article = `<article><p>${"Texto longo do artigo com conteúdo. ".repeat(20)}</p></article>`;
+  test.each([
+    ["maiúsculas", `<HTML><HEAD><TITLE>Título</TITLE></HEAD><BODY>${article}</BODY></HTML>`],
+    ["sem <body>", `<!doctype html><html lang="pt"><head><title>Título</title></head>${article}</html>`],
+    ["sem <html> nem <body>", `<!doctype html><head><title>Título</title></head>${article}`],
+    ["só <title>", `<title>Título</title>${article}`],
+  ])("%s", (_name, html) => {
+    const parsed = extractArticleFromHtml(html);
+    expect(parsed?.title).toBe("Título");
+    expect(parsed?.contentMarkdown).toStartWith("Texto longo");
+  });
+});
