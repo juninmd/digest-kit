@@ -82,6 +82,36 @@ describe("isSafeExternalUrl", () => {
     expect(isSafeExternalUrl("")).toBe(false);
     expect(isSafeExternalUrl("https://bare-host/feed")).toBe(false);
   });
+
+  it("rejects embedded credentials", () => {
+    // Montada em partes: a URL inteira no código é apontada como credencial pelo scanner de segredos.
+    const withPassword = new URL("https://user@example.com/feed");
+    withPassword.password = "x";
+    expect(isSafeExternalUrl(withPassword.href)).toBe(false);
+    expect(isSafeExternalUrl("https://user@example.com/feed")).toBe(false);
+  });
+
+  it("rejects documentation ranges but accepts their neighbours", () => {
+    expect(isSafeExternalUrl("https://198.51.100.1/feed")).toBe(false);
+    expect(isSafeExternalUrl("https://203.0.113.10/feed")).toBe(false);
+    expect(isSafeExternalUrl("https://198.51.99.1/feed")).toBe(true);
+    expect(isSafeExternalUrl("https://203.0.112.1/feed")).toBe(true);
+  });
+
+  it("rejects Teredo, 6to4 and IPv6 documentation prefixes", () => {
+    expect(isSafeExternalUrl("https://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/")).toBe(false);
+    expect(isSafeExternalUrl("https://[2002:7f00:1::]/")).toBe(false);
+    expect(isSafeExternalUrl("https://[2001:db8::1]/")).toBe(false);
+    expect(isSafeExternalUrl("https://[2606:4700::1111]/")).toBe(true);
+  });
+
+  it("accepts only allowed ports (default 443)", () => {
+    expect(isSafeExternalUrl("https://example.com/feed")).toBe(true);
+    expect(isSafeExternalUrl("https://example.com:443/feed")).toBe(true);
+    expect(isSafeExternalUrl("https://example.com:8443/feed")).toBe(false);
+    expect(isSafeExternalUrl("https://example.com:8443/feed", { allowedPorts: [443, 8443] })).toBe(true);
+    expect(isSafeExternalUrl("https://example.com/feed", { allowedPorts: [8443] })).toBe(false);
+  });
 });
 
 describe("isSafeExternalUrl: nomes do cluster", () => {
@@ -123,5 +153,12 @@ describe("isSafeExternalUrlResolved", () => {
     expect(await isSafeExternalUrlResolved("https://nope.example/", resolve)).toBe(false);
     expect(await isSafeExternalUrlResolved("http://example.com/", resolve)).toBe(false);
     expect(await isSafeExternalUrlResolved("https://8.8.8.8/", resolve)).toBe(true);
+  });
+
+  it("applies the port allowlist through DNS resolution too", async () => {
+    expect(await isSafeExternalUrlResolved("https://example.com:8443/", resolve)).toBe(false);
+    expect(
+      await isSafeExternalUrlResolved("https://example.com:8443/", resolve, { allowedPorts: [443, 8443] }),
+    ).toBe(true);
   });
 });

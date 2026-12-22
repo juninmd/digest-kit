@@ -23,6 +23,7 @@ export {
 } from "./sources/extract.ts";
 export type { AiProvider, ChatFn, ChatUsage, Config } from "./types.ts";
 export type { CreateChatOptions } from "./ai/chat.ts";
+export type { SafeExternalUrlOptions } from "./util/net.ts";
 export type { FormatItemsOptions } from "./util/text.ts";
 export { mapSettled } from "./util/concurrency.ts";
 export { extractJsonObject } from "./util/json.ts";

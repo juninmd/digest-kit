@@ -24,6 +24,7 @@ export {
   isRateLimitError,
   isSafeExternalUrl,
   isSafeExternalUrlResolved,
+  type SafeExternalUrlOptions,
   linkRefs,
   looksGarbled,
   mapSettled,
