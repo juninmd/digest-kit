@@ -106,13 +106,14 @@ describe("store", () => {
 
   test("stats conta a fila e a última coleta", () => {
     const s = createStore(":memory:");
-    expect(s.stats()).toEqual({ total: 0, pending: 0, digested: 0, lastFetchedAt: null });
+    expect(s.stats()).toEqual({ total: 0, pending: 0, digested: 0, expired: 0, lastFetchedAt: null });
     s.insertItems([row(1, "2026-08-19T10:00:00Z"), row(2, "2026-08-20T10:00:00Z"), row(3)]);
     s.markDigested(["id-1"]);
     expect(s.stats()).toEqual({
       total: 3,
       pending: 2,
       digested: 1,
+      expired: 0,
       lastFetchedAt: "2026-08-20T10:00:00Z",
     });
     s.close();
@@ -177,4 +178,17 @@ describe("store: esquema e migração", () => {
     expect(indexes(path)).toEqual(["idx_items_pending"]);
     rmSync(dir, { recursive: true, force: true });
   });
+});
+
+test("item expirado não conta como enviado", () => {
+  const s = createStore(":memory:");
+  const base = { title: "t", link: "l", source: "s", summary: null, published: null };
+  s.insertItems([
+    { ...base, id: "velho", fetched_at: "2026-01-01T00:00:00Z" },
+    { ...base, id: "novo", fetched_at: "2026-01-05T00:00:00Z" },
+  ]);
+  s.expirePending("2026-01-03T00:00:00Z");
+  s.markDigested(["novo"]);
+  expect(s.stats()).toMatchObject({ total: 2, pending: 0, digested: 1, expired: 1 });
+  s.close();
 });

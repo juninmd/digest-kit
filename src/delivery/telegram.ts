@@ -1,6 +1,7 @@
 import { redact } from "../util/redact.ts";
 import { splitMessage } from "../util/text.ts";
 import type { Config, SendFn } from "../types.ts";
+import { toPlainText, toTelegramMarkdown } from "./markdown.ts";
 
 /** A API do Telegram responde em milissegundos; meio minuto parado é conexão morta. */
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -8,7 +9,8 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_RETRY_AFTER_S = 30;
 
 /**
- * Envia Markdown para todos os chats configurados, quebrando no limite do Telegram.
+ * Envia Markdown para todos os chats configurados, convertido para o dialeto do
+ * Telegram e quebrado no limite dele.
  * Sem token/chat configurado, cai para o console — o agente continua utilizável em dev.
  * Lança se nenhum chat recebeu a mensagem inteira: o digest então mantém os itens pendentes.
  */
@@ -57,7 +59,7 @@ export function createSend(
     if (res.status === 400) {
       // Quase sempre é Markdown inválido vindo do LLM: o texto ainda vale entregar.
       log(`[telegram] chat ${chatId}: Markdown recusado — reenviando como texto simples`);
-      res = await postRespectingLimit(chatId, chunk, false);
+      res = await postRespectingLimit(chatId, toPlainText(chunk), false);
     }
     if (res.ok) return true;
     // O token está na URL: nunca deixe o erro carregar a URL inteira.
@@ -70,7 +72,7 @@ export function createSend(
       log(`[telegram] não configurado — imprimindo no console:\n\n${text}`);
       return;
     }
-    const chunks = splitMessage(text);
+    const chunks = splitMessage(toTelegramMarkdown(text));
     let delivered = 0;
     for (const chatId of config.telegramChatIds) {
       try {

@@ -10,9 +10,25 @@ function printStatus(agent: Agent, log: (msg: string) => void): void {
     return;
   }
   log(
-    `[status] ${agent.topic.name}: ${stats.pending} pendentes, ${stats.digested} enviados, ${stats.total} no total`,
+    `[status] ${agent.topic.name}: ${stats.pending} pendentes, ${stats.digested} enviados, ${stats.expired ? `${stats.expired} expirados, ` : ""}${stats.total} no total`,
   );
   log(`[status] última coleta: ${stats.lastFetchedAt ?? "nunca"}`);
+}
+
+/**
+ * SIGTERM é como o Kubernetes encerra o pod: para os crons, espera o ciclo em
+ * andamento (matar no meio do envio duplica o digest) e fecha o banco. Um
+ * segundo sinal encerra na hora, porque os handlers já saíram.
+ */
+function closeOnSignal(stop: () => Promise<void>, agent: Agent, log: (msg: string) => void): void {
+  const signals = ["SIGINT", "SIGTERM"] as const;
+  const shutdown = async (signal: NodeJS.Signals) => {
+    for (const s of signals) process.off(s, shutdown);
+    log(`[${agent.topic.name}] ${signal}: encerrando`);
+    await stop();
+    agent.close();
+  };
+  for (const s of signals) process.on(s, shutdown);
 }
 
 /**
@@ -38,6 +54,7 @@ export async function runAgent(
 
   // Criado só depois de validar os argumentos: abre o banco e lê o ambiente.
   const agent = createAgent(topic, deps);
+  const log = deps.log ?? ((msg: string) => console.log(msg));
   let keepOpen = false;
   try {
     if (mode === "ingest") {
@@ -45,10 +62,10 @@ export async function runAgent(
     } else if (mode === "digest") {
       await agent.digest({ dryRun });
     } else if (mode === "status") {
-      printStatus(agent, deps.log ?? ((msg) => console.log(msg)));
+      printStatus(agent, log);
     } else if (mode === "loop") {
       await agent.ingest();
-      agent.startLoop();
+      closeOnSignal(agent.startLoop(), agent, log);
       keepOpen = true; // fica de pé; os crons ainda usam o store
     } else {
       await agent.runOnce({ dryRun });

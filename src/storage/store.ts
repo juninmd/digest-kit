@@ -73,8 +73,10 @@ export function createStore(dbPath: string): SqliteStore {
   const compact = db.prepare<unknown, [string]>(
     "UPDATE items SET summary = NULL WHERE digested != 0 AND summary IS NOT NULL AND fetched_at < ?",
   );
-  const queueStats = db.prepare<Omit<StoreStats, "digested">, []>(`
+  const queueStats = db.prepare<StoreStats, []>(`
     SELECT COUNT(*) AS total,
+           COUNT(*) FILTER (WHERE digested = 1) AS digested,
+           COUNT(*) FILTER (WHERE digested = 2) AS expired,
            (SELECT COUNT(*) FROM items WHERE digested = 0) AS pending,
            MAX(fetched_at) AS lastFetchedAt
     FROM items
@@ -108,8 +110,7 @@ export function createStore(dbPath: string): SqliteStore {
     },
 
     stats(): StoreStats {
-      const row = queueStats.get() ?? { total: 0, pending: 0, lastFetchedAt: null };
-      return { ...row, digested: row.total - row.pending };
+      return queueStats.get() ?? { total: 0, pending: 0, digested: 0, expired: 0, lastFetchedAt: null };
     },
 
     close(): void {

@@ -26,3 +26,36 @@ describe("createFetchFeed", () => {
     await expect(createFetchFeed(loadConfig({}, {}), fetchImpl)({ name: "f", url: "https://a" })).rejects.toThrow("503");
   });
 });
+
+describe("createFetchFeed: formatos de feed", () => {
+  const read = (body: string | Uint8Array, headers: Record<string, string> = {}) => {
+    const fetchImpl = (async () => new Response(body, { headers })) as unknown as typeof fetch;
+    return createFetchFeed(loadConfig({}, {}), fetchImpl)({ name: "f", url: "https://a/rss" });
+  };
+  const latin1 = (encoding: string) =>
+    new Uint8Array(
+      Buffer.from(
+        `<?xml version="1.0"${encoding}?><rss version="2.0"><channel><item><title>Inflação e câmbio</title><link>https://a/1</link></item></channel></rss>`,
+        "latin1",
+      ),
+    );
+
+  test("ISO-8859-1 pela declaração XML ou pelo Content-Type mantém os acentos", async () => {
+    expect((await read(latin1(' encoding="ISO-8859-1"')))[0]?.title).toBe("Inflação e câmbio");
+    expect((await read(latin1(""), { "content-type": "text/xml; charset=iso-8859-1" }))[0]?.title).toBe("Inflação e câmbio");
+  });
+
+  test("charset desconhecido cai para UTF-8", async () => {
+    expect((await read(RSS, { "content-type": "text/xml; charset=nao-existe" }))[0]?.title).toBe("Um");
+  });
+
+  test("Atom só com <summary> tem resumo", async () => {
+    const atom = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Paper</title><link href="https://a/1"/><summary>Só aqui</summary></entry></feed>`;
+    expect((await read(atom))[0]?.contentSnippet).toBe("Só aqui");
+  });
+
+  test("RSS só com <content:encoded> tem resumo", async () => {
+    const rss = `<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><item><title>Post</title><link>https://a/1</link><content:encoded><![CDATA[<p>Corpo</p>]]></content:encoded></item></channel></rss>`;
+    expect((await read(rss))[0]?.contentSnippet).toBe("Corpo");
+  });
+});
