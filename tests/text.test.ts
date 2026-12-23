@@ -210,3 +210,21 @@ describe("linkRefs", () => {
     );
   });
 });
+
+describe("cleanTitle: entidades nomeadas", () => {
+  const { cleanTitle, titleKey } = require("../src/util/text.ts");
+  test("acentos do português viram letra", () => {
+    expect(cleanTitle("Elei&ccedil;&otilde;es em S&atilde;o Paulo")).toBe("Eleições em São Paulo");
+    expect(cleanTitle("&Aacute;GUA e &aacute;gua, p&ecirc;ssego, &agrave;s")).toBe("ÁGUA e água, pêssego, às");
+  });
+  test("pontuação comum de manchete", () => {
+    expect(cleanTitle("Ao vivo &ndash; jogo&hellip; &ldquo;gol&rdquo; &laquo;x&raquo;")).toBe("Ao vivo – jogo… “gol” «x»");
+  });
+  test("o mesmo título com e sem entidade deduplica", () => {
+    expect(titleKey(cleanTitle("Elei&ccedil;&atilde;o"))).toBe(titleKey("Eleição"));
+  });
+  test("nome desconhecido e chaves do prototype ficam literais", () => {
+    expect(cleanTitle("&bogus; &toString; &constructor;")).toBe("&bogus; &toString; &constructor;");
+    expect(cleanTitle("R&AMP;D")).toBe("R&D");
+  });
+});
