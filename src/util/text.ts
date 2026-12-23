@@ -118,7 +118,22 @@ export function clean(raw: string | undefined, max = 500): string {
 }
 
 const FORMAT_TAG = /<\/?(?:a|abbr|b|br|code|em|i|mark|p|small|span|strong|sub|sup|u)\b[^>]*>/gi;
-const NAMED_ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const NAMED_ENTITY: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+  hellip: "…", ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”",
+  laquo: "«", raquo: "»", bull: "•", middot: "·", deg: "°", ordm: "º", ordf: "ª",
+  copy: "©", reg: "®", trade: "™", euro: "€",
+};
+// Acentos do português (e vizinhos): &aacute; &Atilde; &ccedil; ... Maiúscula e minúscula são entidades distintas.
+const ACCENTS: Record<string, string> = { acute: "\u0301", grave: "\u0300", circ: "\u0302", tilde: "\u0303", uml: "\u0308", cedil: "\u0327" };
+const ACCENTED: Record<string, string> = { acute: "aeiouy", grave: "aeiou", circ: "aeiou", tilde: "ano", uml: "aeiouy", cedil: "c" };
+for (const [mark, letters] of Object.entries(ACCENTED)) {
+  for (const l of letters + letters.toUpperCase()) NAMED_ENTITY[`${l}${mark}`] = `${l}${ACCENTS[mark]}`.normalize("NFC");
+}
+
+/** hasOwn: `&toString;` não pode cair no Object.prototype. */
+const namedEntity = (name: string): string | undefined =>
+  Object.hasOwn(NAMED_ENTITY, name) ? NAMED_ENTITY[name] : undefined;
 
 /**
  * Título em uma linha, sem a formatação HTML e as entidades que muitos feeds
@@ -127,8 +142,9 @@ const NAMED_ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot:
 export function cleanTitle(raw: string | undefined): string {
   return (raw ?? "")
     .replace(FORMAT_TAG, " ")
-    .replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(amp|lt|gt|quot|apos|nbsp));/gi, (ref, dec, hex, name) => {
-      if (name) return NAMED_ENTITY[name.toLowerCase()] ?? ref;
+    .replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]{2,8}));/gi, (ref, dec, hex, name) => {
+      // Nome exato primeiro (&Aacute; ≠ &aacute;); `&AMP;` continua valendo pelo minúsculo.
+      if (name) return namedEntity(name) ?? namedEntity(name.toLowerCase()) ?? ref;
       const code = dec ? Number(dec) : Number.parseInt(hex, 16);
       return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ref;
     })
