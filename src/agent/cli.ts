@@ -1,4 +1,4 @@
-import type { Agent, AgentDeps, Topic } from "../types.ts";
+import type { Agent, AgentDeps, DigestOptions, Topic } from "../types.ts";
 import { createAgent } from "./agent.ts";
 import { parseArgs, USAGE } from "./args.ts";
 
@@ -61,7 +61,7 @@ export async function runAgent(
     process.exitCode = 2;
     return;
   }
-  const { mode, dryRun, json } = parsed;
+  const { mode, dryRun, json, limit } = parsed;
   if (mode === "help") {
     console.log(USAGE);
     return;
@@ -70,12 +70,13 @@ export async function runAgent(
   // Criado só depois de validar os argumentos: abre o banco e lê o ambiente.
   const agent = createAgent(topic, deps);
   const log = deps.log ?? ((msg: string) => console.log(msg));
+  const digestOptions: DigestOptions = limit === undefined ? { dryRun } : { dryRun, limit };
   let keepOpen = false;
   try {
     if (mode === "ingest") {
       await agent.ingest();
     } else if (mode === "digest") {
-      await agent.digest({ dryRun });
+      await agent.digest(digestOptions);
     } else if (mode === "status") {
       printStatus(agent, log, json === true);
     } else if (mode === "loop") {
@@ -83,7 +84,7 @@ export async function runAgent(
       closeOnSignal(agent.startLoop(), agent, log);
       keepOpen = true; // fica de pé; os crons ainda usam o store
     } else {
-      await agent.runOnce({ dryRun });
+      await agent.runOnce(digestOptions);
     }
   } finally {
     // Antes um erro no ciclo (ex.: Telegram fora do ar) pulava o close().

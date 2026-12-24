@@ -170,6 +170,8 @@ export interface DigestEvent {
 export interface DigestOptions {
   /** monta a mensagem e devolve sem enviar, sem marcar itens e sem `onDigest` */
   dryRun?: boolean;
+  /** teto de itens neste digest; sobrepõe `DIGEST_MAX_ITEMS` sem alterar a config */
+  limit?: number;
 }
 
 export interface AgentDeps {

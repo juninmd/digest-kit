@@ -225,7 +225,11 @@ export function createAgent(topic: Topic, deps: AgentDeps = {}): Agent {
     return total;
   }
 
-  async function digest({ dryRun = false }: DigestOptions = {}): Promise<string | null> {
+  async function digest({ dryRun = false, limit }: DigestOptions = {}): Promise<string | null> {
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
+      throw new Error(`limit inválido: ${limit} (use um inteiro >= 1)`);
+    }
+    const maxItems = limit ?? config.digestMaxItems;
     const ttlHours = config.pendingTtlHours;
     if (!dryRun && ttlHours > 0 && store.expirePending) {
       // Sem isso a fila só cresce: o digest pega os mais novos e os antigos ficam para sempre.
@@ -233,7 +237,7 @@ export function createAgent(topic: Topic, deps: AgentDeps = {}): Agent {
       if (expired) log(`[digest] ${expired} pendentes com mais de ${ttlHours}h saíram da fila`);
     }
 
-    const rawPool = store.pendingItems(config.digestMaxItems * POOL_FACTOR);
+    const rawPool = store.pendingItems(Math.max(config.digestMaxItems, maxItems) * POOL_FACTOR);
     const { fresh: pool, repeated } = splitSentTitles(store, rawPool);
     if (repeated.length) {
       if (dryRun) {
@@ -246,7 +250,7 @@ export function createAgent(topic: Topic, deps: AgentDeps = {}): Agent {
     }
     const { picked: items, duplicates } = selectDigestItems(
       pool,
-      config.digestMaxItems,
+      maxItems,
       config.maxItemsPerSource,
     );
     if (!items.length) {
