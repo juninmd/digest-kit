@@ -38,6 +38,37 @@ describe("parseArgs", () => {
     expect("error" in parseArgs(["--status", "--dry-run"])).toBe(true);
   });
 
+  test("--limit aceita as duas formas e só vale com --digest ou --once", () => {
+    expect(parseArgs(["--limit", "3"])).toEqual({ mode: "once", dryRun: false, limit: 3 });
+    expect(parseArgs(["--digest", "--limit=2", "--dry-run"])).toEqual({
+      mode: "digest",
+      dryRun: true,
+      limit: 2,
+    });
+    expect(parseArgs(["--ingest", "--limit", "1"])).toEqual({
+      error: "--limit só vale com --digest ou --once",
+    });
+    expect("error" in parseArgs(["--status", "--limit=1"])).toBe(true);
+    expect("error" in parseArgs(["--loop", "--limit=1"])).toBe(true);
+  });
+
+  test("--limit recusa valor ausente, zero, negativo, decimal, texto ou repetido", () => {
+    for (const argv of [
+      ["--limit"],
+      ["--limit", "0"],
+      ["--limit", "-1"],
+      ["--limit", "2.5"],
+      ["--limit", "abc"],
+      ["--limit", "--dry-run"],
+      ["--limit="],
+      ["--limit", "1", "--limit", "2"],
+      ["--limit=1", "--limit=2"],
+      ["--limit", "99999999999999999999"],
+    ]) {
+      expect("error" in parseArgs(argv)).toBe(true);
+    }
+  });
+
   test("--json só vale com --status", () => {
     expect(parseArgs(["--status", "--json"])).toEqual({ mode: "status", dryRun: false, json: true });
     expect(parseArgs(["--json"])).toEqual({ error: "--json só vale com --status" });

@@ -34,7 +34,7 @@ O `@juninmd/digest-kit` é uma biblioteca para quem mantém agentes de resumo di
 
 ## ✨ Funcionalidades
 
-- `defineTopic` / `runAgent` / `createAgent`: definição do tópico e CLI padrão do agente (`--ingest`, `--digest`, `--loop`, `--status`, `--dry-run`, `--help`).
+- `defineTopic` / `runAgent` / `createAgent`: definição do tópico e CLI padrão do agente (`--ingest`, `--digest`, `--loop`, `--status`, `--dry-run`, `--limit N`, `--help`).
 - Ingestão de feeds RSS/Atom com falha isolada por feed, limite de itens (`MAX_ITEMS_PER_FEED`) e de leituras simultâneas (`FEED_CONCURRENCY`).
 - Filtros de ingestão por tópico (`topic.filters`): `include` exige ao menos uma palavra/frase no título ou resumo e `exclude` descarta o item (sem acento e sem caixa), cortando ruído antes de ocupar o banco e as vagas do digest.
 - Feeds como eles vêm: ISO-8859-1, Atom só com `<summary>`, link relativo, título com HTML e changelog de uma página só (`#ancora` por entrada).
@@ -165,6 +165,7 @@ Seu agente já conta com comandos prontos:
 | `bun run src/index.ts --status` | Mostra a fila (pendentes, enviados, expirados, total, última coleta). Não busca feeds, não chama a IA e não envia nada |
 | `bun run src/index.ts --status --json` | Mesma consulta em uma linha JSON (`topic`, `pending`, `digested`, `expired`, `total`, `lastFetchedAt`) para probes, scripts e alertas; sem `stats()` no store, os contadores saem `null` |
 | `bun run src/index.ts --digest --dry-run` | Monta o digest e imprime, sem enviar e sem marcar itens (vale também sem modo) |
+| `bun run src/index.ts --digest --limit 3` | Limita o digest a 3 itens nesta execução (aceita `--limit=N` e vale com `--digest` ou `--once`), sem alterar `DIGEST_MAX_ITEMS`; o resto fica pendente |
 | `bun run src/index.ts --help` | Mostra o uso; argumento desconhecido sai com código 2 sem rodar nada |
 
 > Veja um agente completo e funcional na pasta [`examples/meu-agente`](examples/meu-agente).

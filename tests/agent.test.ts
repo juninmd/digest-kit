@@ -417,6 +417,44 @@ describe("digest", () => {
     expect(called).toBe(false);
   });
 
+  test("limit sobrepõe digestMaxItems nesta execução sem alterar a config", async () => {
+    const h = harness({ "Feed A": [item(1), item(2), item(3)] });
+    const agent = createAgent(topic, {
+      ...h.deps,
+      config: { ...h.deps.config, digestMaxItems: 1 },
+    });
+    await agent.ingest();
+    await agent.digest({ limit: 2 });
+    expect(h.prompts[0]?.user.match(/Notícia \d/g)).toHaveLength(2);
+    expect(agent.store.pendingItems(10)).toHaveLength(1);
+    expect(agent.config.digestMaxItems).toBe(1);
+    await agent.digest();
+    expect(h.prompts[1]?.user.match(/Notícia \d/g)).toHaveLength(1);
+    expect(agent.store.pendingItems(10)).toHaveLength(0);
+  });
+
+  test("limit no dry-run não envia nem marca os itens", async () => {
+    const h = harness({ "Feed A": [item(1), item(2)] });
+    const agent = createAgent(topic, h.deps);
+    await agent.ingest();
+    const message = await agent.digest({ dryRun: true, limit: 1 });
+    expect(message).toContain("digest gerado");
+    expect(h.sent).toHaveLength(0);
+    expect(agent.store.pendingItems(10)).toHaveLength(2);
+  });
+
+  test("limit inválido na API falha antes de chamar a IA ou o envio", async () => {
+    const h = harness({ "Feed A": [item(1)] });
+    const agent = createAgent(topic, h.deps);
+    await agent.ingest();
+    for (const limit of [0, -1, 1.5, Number.NaN]) {
+      await expect(agent.digest({ limit })).rejects.toThrow("limit inválido");
+    }
+    expect(h.prompts).toHaveLength(0);
+    expect(h.sent).toHaveLength(0);
+    expect(agent.store.pendingItems(10)).toHaveLength(1);
+  });
+
   test("respeita digestMaxItems", async () => {
     const agent = createAgent(topic, {
       ...h.deps,

@@ -89,6 +89,31 @@ describe("runAgent", () => {
     expect(h.store.pendingItems(10)).toHaveLength(2);
   });
 
+  test("--limit corta o digest e deixa o resto pendente", async () => {
+    const h = harness();
+    await runAgent(topic, h.deps, ["--once", "--limit", "1"]);
+    expect(h.sent).toHaveLength(1);
+    expect(h.store.pendingItems(10)).toHaveLength(1);
+    expect(h.closed()).toBe(1);
+  });
+
+  test("--digest --dry-run --limit não envia nada e aceita --limit=N", async () => {
+    const h = harness();
+    await runAgent(topic, h.deps, ["--ingest"]);
+    await runAgent(topic, h.deps, ["--digest", "--dry-run", "--limit=1"]);
+    expect(h.sent).toHaveLength(0);
+    expect(h.store.pendingItems(10)).toHaveLength(2);
+    expect(h.logs.some((l) => l.includes("dry-run: nada enviado"))).toBe(true);
+  });
+
+  test("--limit inválido sai com código 2 sem abrir o banco", async () => {
+    const h = harness();
+    await runAgent(topic, h.deps, ["--digest", "--limit", "0"]);
+    expect(process.exitCode).toBe(2);
+    expect(stderr.mock.calls[0]?.[0]).toContain("--limit inválido");
+    expect(h.closed()).toBe(0);
+  });
+
   test("--status mostra a fila sem buscar feed, chamar IA ou enviar", async () => {
     let touched = 0;
     const h = harness({
