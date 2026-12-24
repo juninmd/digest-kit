@@ -38,6 +38,7 @@ O `@juninmd/digest-kit` é uma biblioteca para quem mantém agentes de resumo di
 - Ingestão de feeds RSS/Atom com falha isolada por feed, limite de itens (`MAX_ITEMS_PER_FEED`) e de leituras simultâneas (`FEED_CONCURRENCY`).
 - Feeds como eles vêm: ISO-8859-1, Atom só com `<summary>`, link relativo, título com HTML e changelog de uma página só (`#ancora` por entrada).
 - Persistência e deduplicação em SQLite (`bun:sqlite`), com id derivado do hash do link; cada feed é gravado em uma transação.
+- Deduplicação de manchete também entre ciclos: a mesma notícia publicada depois por outro feed (outro link, título equivalente) não volta no digest seguinte.
 - `--status` / `agent.status()` / `store.stats()`: pendentes, enviados, expirados e última coleta, sem tocar em feed, IA ou Telegram.
 - Chat com LLM só via LiteLLM (`AI_PROVIDER=litellm`, API OpenAI); `ollama` fica para rodar local.
 - Entrega no Telegram com quebra de mensagem longa; o Markdown comum do modelo (`**negrito**`, `## título`, `* item`, `snake_case`) é convertido para o dialeto do Telegram; Markdown recusado (400) é reenviado como texto simples; se nenhum chat recebe, os itens continuam pendentes. Sem token, imprime no console.
@@ -238,7 +239,7 @@ O Bun carrega arquivos `.env` automaticamente. Todas as variáveis possuem padr�
 - **Deduplicação garantida:** Chave primária baseada em hash SHA-1 do link evita repetições.
 - **Isolamento de falhas:** Feeds fora do ar geram avisos em log sem interromper os demais (`mapSettled`, com no máximo `FEED_CONCURRENCY` leituras simultâneas).
 - **Gravação em lote:** Os itens de cada feed entram em uma transação: um commit por feed, não um por item.
-- **Fila sem acúmulo e sem repetição:** pendentes expiram (`PENDING_TTL_HOURS`), o link é normalizado antes do hash (sem `utm_*`, `www.`, barra final) e a mesma manchete de dois feeds sai uma vez só por digest.
+- **Fila sem acúmulo e sem repetição:** pendentes expiram (`PENDING_TTL_HOURS`), o link é normalizado antes do hash (sem `utm_*`, `www.`, barra final) e a mesma manchete sai uma vez só: dentro do digest e também entre ciclos (títulos enviados ficam em `sent_titles`; se a cópia chegar depois, é ignorada na coleta ou descartada no próximo digest).
 - **Feeds condicionais:** ETag/Last-Modified são reenviados; feed sem mudança responde 304 sem corpo.
 - **Sem espera infinita:** Chamadas ao provedor de IA (`AI_TIMEOUT_MS`) e ao Telegram (30 s) têm limite de tempo.
 - **Sem digest em dobro no `--loop`:** Um disparo do cron é ignorado enquanto a execução anterior daquele ciclo ainda roda.
@@ -441,7 +442,6 @@ spec:
 - `isSafeExternalUrl`/`isSafeExternalUrlResolved` não impedem DNS rebinding entre a checagem e o fetch; use egress filtering como controle complementar.
 - Se a IA falhar, o digest entrega a lista bruta; não há nova tentativa da chamada de IA no mesmo ciclo.
 - `stripUnknownLinks` não vê domínio escrito sem `https://` nem `www.` (`exemplo.com/x`), que o Telegram pode transformar em link.
-- A mesma manchete vinda de outro feed só é descartada se as duas estiverem pendentes juntas; se a segunda chegar depois do envio, ela sai no digest seguinte.
 - `PENDING_TTL_HOURS` (48) descarta pendentes antes de um digest semanal: aumente junto com o intervalo do `CRON_DIGEST`.
 
 ---

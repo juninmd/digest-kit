@@ -192,3 +192,54 @@ test("item expirado não conta como enviado", () => {
   expect(s.stats()).toMatchObject({ total: 2, pending: 0, digested: 1, expired: 1 });
   s.close();
 });
+
+describe("store: deduplicação de manchete entre ciclos", () => {
+  test("markDigested registra a chave normalizada e sentTitleKeys consulta por lote", () => {
+    const s = createStore(":memory:");
+    s.insertItems([
+      { ...row(1), id: "id-1", title: "Nova GPU da ACME chega ao Brasil!" },
+      { ...row(2), id: "id-2", title: "Outra notícia" },
+    ]);
+    s.markDigested(["id-1"]);
+    expect(s.sentTitleKeys(["nova gpu da acme chega ao brasil"])).toEqual(
+      new Set(["nova gpu da acme chega ao brasil"]),
+    );
+    expect(s.sentTitleKeys(["outra noticia", "nova gpu da acme chega ao brasil"])).toEqual(
+      new Set(["nova gpu da acme chega ao brasil"]),
+    );
+    expect(s.sentTitleKeys([])).toEqual(new Set());
+    expect(s.sentTitleKeys([""])).toEqual(new Set());
+    s.close();
+  });
+
+  test("título sem letras ou números não gera chave vazia", () => {
+    const s = createStore(":memory:");
+    s.insertItem({ ...row(1), id: "id-1", title: "!!!" });
+    s.markDigested(["id-1"]);
+    expect(s.sentTitleKeys([""])).toEqual(new Set());
+    s.close();
+  });
+
+  test("base anterior sem sent_titles reconhece o que já foi enviado ao abrir", () => {
+    const dir = mkdtempSync(join(tmpdir(), "digest-kit-store-"));
+    const path = join(dir, "legacy.db");
+    const legacy = new Database(path, { create: true });
+    legacy.exec(`
+      CREATE TABLE items (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, link TEXT NOT NULL, source TEXT NOT NULL,
+        summary TEXT, published TEXT, fetched_at TEXT NOT NULL, digested INTEGER NOT NULL DEFAULT 0
+      );
+      INSERT INTO items VALUES ('old-sent', 'Título Já Enviado', 'https://x/1', 'Feed', NULL, NULL, '2026-08-18T10:00:00Z', 1);
+      INSERT INTO items VALUES ('old-pending', 'Título Pendente', 'https://x/2', 'Feed', NULL, NULL, '2026-08-19T10:00:00Z', 0);
+      INSERT INTO items VALUES ('old-expired', 'Título Expirado', 'https://x/3', 'Feed', NULL, NULL, '2026-08-18T10:00:00Z', 2);
+    `);
+    legacy.close();
+
+    const s = createStore(path);
+    expect(s.sentTitleKeys(["titulo ja enviado", "titulo pendente", "titulo expirado"])).toEqual(
+      new Set(["titulo ja enviado"]),
+    );
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+});

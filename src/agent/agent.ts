@@ -77,6 +77,27 @@ function withoutLegacy(store: Store, rows: NewItem[]): NewItem[] {
   return legacy.size ? rows.filter((r) => !legacy.has(idFor(r.link))) : rows;
 }
 
+/** Manchete já enviada em ciclo anterior não volta só porque veio de outro feed. */
+function withoutSentTitles(store: Store, rows: NewItem[]): NewItem[] {
+  if (!store.sentTitleKeys || !rows.length) return rows;
+  const keys = [...new Set(rows.map((r) => titleKey(r.title)).filter(Boolean))];
+  if (!keys.length) return rows;
+  const sent = store.sentTitleKeys(keys);
+  return sent.size ? rows.filter((r) => !sent.has(titleKey(r.title))) : rows;
+}
+
+function splitSentTitles(store: Store, pool: Item[]): { fresh: Item[]; repeated: Item[] } {
+  if (!store.sentTitleKeys || !pool.length) return { fresh: pool, repeated: [] };
+  const keys = [...new Set(pool.map((it) => titleKey(it.title)).filter(Boolean))];
+  if (!keys.length) return { fresh: pool, repeated: [] };
+  const sent = store.sentTitleKeys(keys);
+  if (!sent.size) return { fresh: pool, repeated: [] };
+  const fresh: Item[] = [];
+  const repeated: Item[] = [];
+  for (const it of pool) (sent.has(titleKey(it.title)) ? repeated : fresh).push(it);
+  return { fresh, repeated };
+}
+
 /** Um lote por feed quando o store sabe gravar em lote; senão, linha a linha. */
 function insertRows(store: Store, rows: NewItem[]): number {
   if (store.insertItems) return store.insertItems(rows);
@@ -148,22 +169,27 @@ export function createAgent(topic: Topic, deps: AgentDeps = {}): Agent {
       topic.feeds,
       async (feed) => {
         const items = (await fetchFeed(feed)).slice(0, config.maxItemsPerFeed);
-        return { name: feed.name, added: insertRows(store, withoutLegacy(store, toRows(items, feed, fetchedAt))) };
+        const rows = withoutLegacy(store, toRows(items, feed, fetchedAt));
+        const fresh = withoutSentTitles(store, rows);
+        return { name: feed.name, added: insertRows(store, fresh), repeated: rows.length - fresh.length };
       },
       config.feedConcurrency,
     );
 
     let total = 0;
+    let repeated = 0;
     for (const [i, r] of results.entries()) {
       if (r.status === "fulfilled") {
         total += r.value.added;
+        repeated += r.value.repeated;
         if (r.value.added) log(`  + ${r.value.added} de ${r.value.name}`);
+        if (r.value.repeated) log(`  ~ ${r.value.repeated} repetidos de digests anteriores em ${r.value.name}`);
       } else {
         // Um feed fora do ar não pode derrubar o ciclo inteiro.
         log(`  ! feed "${topic.feeds[i]?.name}" falhou: ${safeError(r.reason)}`);
       }
     }
-    log(`[ingest] ${total} itens novos`);
+    log(`[ingest] ${total} itens novos${repeated ? ` (${repeated} repetidos de digests anteriores ignorados)` : ""}`);
     return total;
   }
 
@@ -175,7 +201,17 @@ export function createAgent(topic: Topic, deps: AgentDeps = {}): Agent {
       if (expired) log(`[digest] ${expired} pendentes com mais de ${ttlHours}h saíram da fila`);
     }
 
-    const pool = store.pendingItems(config.digestMaxItems * POOL_FACTOR);
+    const rawPool = store.pendingItems(config.digestMaxItems * POOL_FACTOR);
+    const { fresh: pool, repeated } = splitSentTitles(store, rawPool);
+    if (repeated.length) {
+      if (dryRun) {
+        log(`[digest] dry-run: ${repeated.length} repetidos de digests anteriores ignorados`);
+      } else {
+        // O título já saiu antes: tira da fila para não ocupar vaga nem voltar sempre.
+        store.markDigested(repeated.map((it) => it.id));
+        log(`[digest] ${repeated.length} repetidos de digests anteriores descartados`);
+      }
+    }
     const { picked: items, duplicates } = selectDigestItems(
       pool,
       config.digestMaxItems,

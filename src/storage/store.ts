@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Item, NewItem, SqliteStore, StoreStats } from "../types.ts";
+import { titleKey } from "../util/text.ts";
 
 /**
  * O índice é parcial: só as linhas pendentes entram nele. Itens já enviados
@@ -22,6 +23,9 @@ const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS idx_items_pending ON items(fetched_at) WHERE digested = 0;
   DROP INDEX IF EXISTS idx_items_digested;
+  CREATE TABLE IF NOT EXISTS sent_titles (
+    title_key TEXT PRIMARY KEY
+  );
 `;
 
 /**
@@ -73,6 +77,27 @@ export function createStore(dbPath: string): SqliteStore {
   const compact = db.prepare<unknown, [string]>(
     "UPDATE items SET summary = NULL WHERE digested != 0 AND summary IS NOT NULL AND fetched_at < ?",
   );
+  const sentTitles = db.prepare<{ title_key: string }, [string]>(
+    "SELECT title_key FROM sent_titles WHERE title_key IN (SELECT value FROM json_each(?))",
+  );
+  const insertTitle = db.prepare<unknown, [string]>(
+    "INSERT OR IGNORE INTO sent_titles (title_key) VALUES (?)",
+  );
+  const titlesOf = db.prepare<{ title: string }, [string]>(
+    "SELECT title FROM items WHERE id IN (SELECT value FROM json_each(?))",
+  );
+  // Bases antigas têm `items` enviados sem a tabela nova: reconstrói as manchetes uma vez.
+  const sentCount = db.prepare<{ n: number }, []>("SELECT COUNT(*) AS n FROM sent_titles").get()?.n ?? 0;
+  if (sentCount === 0) {
+    const oldTitles = db.prepare<{ title: string }, []>("SELECT title FROM items WHERE digested = 1");
+    const backfill = db.transaction(() => {
+      for (const row of oldTitles.iterate()) {
+        const key = titleKey(row.title);
+        if (key) insertTitle.run(key);
+      }
+    });
+    backfill();
+  }
   const queueStats = db.prepare<StoreStats, []>(`
     SELECT COUNT(*) AS total,
            COUNT(*) FILTER (WHERE digested = 1) AS digested,
@@ -81,6 +106,15 @@ export function createStore(dbPath: string): SqliteStore {
            MAX(fetched_at) AS lastFetchedAt
     FROM items
   `);
+
+  const markWithTitles = db.transaction((ids: string[]): void => {
+    const json = JSON.stringify(ids);
+    markAll.run(json);
+    for (const row of titlesOf.all(json)) {
+      const key = titleKey(row.title);
+      if (key) insertTitle.run(key);
+    }
+  });
 
   return {
     insertItem: insertRow,
@@ -94,11 +128,16 @@ export function createStore(dbPath: string): SqliteStore {
     },
 
     markDigested(ids: string[]): void {
-      if (ids.length) markAll.run(JSON.stringify(ids));
+      if (ids.length) markWithTitles(ids);
     },
 
     knownIds(ids: string[]): Set<string> {
       return new Set(ids.length ? known.all(JSON.stringify(ids)).map((r) => r.id) : []);
+    },
+
+    sentTitleKeys(keys: string[]): Set<string> {
+      const wanted = [...new Set(keys.filter(Boolean))];
+      return new Set(wanted.length ? sentTitles.all(JSON.stringify(wanted)).map((r) => r.title_key) : []);
     },
 
     expirePending(before: string): number {

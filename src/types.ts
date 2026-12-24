@@ -131,6 +131,8 @@ export interface Store {
   stats?(): StoreStats;
   /** Quais destes ids já existem no banco (qualquer estado). */
   knownIds?(ids: string[]): Set<string>;
+  /** Quais destes títulos normalizados (`titleKey`) já foram enviados em algum digest. */
+  sentTitleKeys?(keys: string[]): Set<string>;
   /** Tira da fila (sem enviar) os pendentes coletados antes de `before` (ISO). Retorna quantos. */
   expirePending?(before: string): number;
   /** Apaga o resumo dos enviados antes de `before` (ISO); a linha fica para a deduplicação. */
@@ -143,6 +145,7 @@ export interface SqliteStore extends Store {
   insertItems(rows: NewItem[]): number;
   stats(): StoreStats;
   knownIds(ids: string[]): Set<string>;
+  sentTitleKeys(keys: string[]): Set<string>;
   expirePending(before: string): number;
   compactDigested(before: string): number;
 }
