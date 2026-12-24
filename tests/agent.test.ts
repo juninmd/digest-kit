@@ -122,6 +122,74 @@ describe("ingest", () => {
   });
 });
 
+describe("ingest: filtros do tópico", () => {
+  const filtered: Topic = {
+    ...topic,
+    filters: { include: ["open source", "segurança"], exclude: ["promoção", "cupom"] },
+  };
+  const entries: ParsedFeedItem[] = [
+    { title: "Open Source em foco", link: "https://a.example/1" },
+    { title: "Nova falha de Seguranca crítica", link: "https://a.example/2", contentSnippet: "detalhes" },
+    { title: "Cupom de Segurança", link: "https://a.example/3" },
+    { title: "Notícia sem relação", link: "https://a.example/4" },
+    { title: "Promoção de open source", link: "https://a.example/5" },
+    { title: "Resumo traz segurança", link: "https://a.example/6", contentSnippet: "<p>texto sobre segurança</p>" },
+  ];
+
+  test("include aceita palavra ou frase no título/resumo, sem acento e sem caixa; exclude vence", async () => {
+    const h = harness({ "Feed A": entries });
+    const agent = createAgent(filtered, { ...h.deps, config: { ...h.deps.config, maxItemsPerFeed: 20 } });
+    expect(await agent.ingest()).toBe(3);
+    expect(agent.store.pendingItems(10).map((it) => it.title).sort()).toEqual([
+      "Nova falha de Seguranca crítica",
+      "Open Source em foco",
+      "Resumo traz segurança",
+    ]);
+  });
+
+  test("termo curto não casa no meio de palavra (ia ≠ notícia)", async () => {
+    const onlyIa: Topic = { ...topic, filters: { include: ["ia"] } };
+    const h = harness({
+      "Feed A": [
+        { title: "Notícia comum", link: "https://a.example/1" },
+        { title: "Nova ferramenta de IA", link: "https://a.example/2" },
+      ],
+    });
+    const agent = createAgent(onlyIa, h.deps);
+    expect(await agent.ingest()).toBe(1);
+    expect(agent.store.pendingItems(10)[0]?.title).toBe("Nova ferramenta de IA");
+  });
+
+  test("itens descartados não entram no banco nem contam como novos, e o log informa o total", async () => {
+    const h = harness({ "Feed A": entries });
+    const agent = createAgent(filtered, { ...h.deps, config: { ...h.deps.config, maxItemsPerFeed: 20 } });
+    expect(await agent.ingest()).toBe(3);
+    expect(agent.status()).toMatchObject({ total: 3, pending: 3 });
+    expect(h.logs).toContain("  - 3 fora do filtro em Feed A");
+    expect(h.logs.at(-1)).toBe("[ingest] 3 itens novos (3 fora do filtro)");
+  });
+
+  test("filtro só com termos vazios não descarta nada", async () => {
+    const blank: Topic = { ...topic, filters: { include: ["", "  "], exclude: [] } };
+    const h = harness({ "Feed A": [item(1), item(2)] });
+    const agent = createAgent(blank, h.deps);
+    expect(await agent.ingest()).toBe(2);
+  });
+
+  test("filtro só com exclude descarta os termos proibidos e mantém o resto", async () => {
+    const noAds: Topic = { ...topic, filters: { exclude: ["cupom"] } };
+    const h = harness({
+      "Feed A": [
+        { title: "Cupom relâmpago", link: "https://a.example/1" },
+        { title: "Artigo técnico", link: "https://a.example/2" },
+      ],
+    });
+    const agent = createAgent(noAds, h.deps);
+    expect(await agent.ingest()).toBe(1);
+    expect(agent.store.pendingItems(10)[0]?.title).toBe("Artigo técnico");
+  });
+});
+
 describe("ingest: lote e concorrência", () => {
   test("grava um lote por feed quando o store tem insertItems", async () => {
     const h = harness({ "Feed A": [item(1), item(2)], "Feed B": [item(3)] });

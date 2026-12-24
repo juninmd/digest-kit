@@ -3,6 +3,14 @@ export interface Feed {
   url: string;
 }
 
+/** Filtro de ingestão por palavras ou frases (sem acento e sem caixa). */
+export interface TopicFilter {
+  /** pelo menos um destes termos precisa aparecer no título ou no resumo; vazio aceita todos */
+  include?: string[];
+  /** qualquer um destes termos descarta o item antes de gravar no banco */
+  exclude?: string[];
+}
+
 /** Tudo o que muda de um agente para outro. É o único arquivo que o consumidor escreve. */
 export interface Topic {
   /** slug do agente, usado em log */
@@ -16,6 +24,8 @@ export interface Topic {
   feeds: Feed[];
   /** true deixa passar links que o modelo escreveu e que não vieram dos itens. Padrão: false */
   allowExtraLinks?: boolean;
+  /** corta ruído na ingestão: itens fora do filtro nem chegam ao banco */
+  filters?: TopicFilter;
 }
 
 export interface Item {
