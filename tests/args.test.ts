@@ -37,4 +37,11 @@ describe("parseArgs", () => {
     expect("error" in parseArgs(["--loop", "--dry-run"])).toBe(true);
     expect("error" in parseArgs(["--status", "--dry-run"])).toBe(true);
   });
+
+  test("--json só vale com --status", () => {
+    expect(parseArgs(["--status", "--json"])).toEqual({ mode: "status", dryRun: false, json: true });
+    expect(parseArgs(["--json"])).toEqual({ error: "--json só vale com --status" });
+    expect(parseArgs(["--ingest", "--json"])).toEqual({ error: "--json só vale com --status" });
+    expect("error" in parseArgs(["--status", "--json", "--dry-run"])).toBe(true);
+  });
 });

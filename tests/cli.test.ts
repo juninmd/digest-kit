@@ -134,6 +134,44 @@ describe("runAgent", () => {
     expect(h.logs).toEqual(["[status] cli-teste: o store injetado não implementa stats()"]);
   });
 
+  test("--status --json imprime uma linha JSON com a fila", async () => {
+    const h = harness();
+    await runAgent(topic, h.deps, ["--ingest"]);
+    h.store.markDigested([h.store.pendingItems(1)[0]!.id]);
+    h.logs.length = 0;
+
+    await runAgent(topic, h.deps, ["--status", "--json"]);
+    expect(h.logs).toHaveLength(1);
+    expect(JSON.parse(h.logs[0]!)).toEqual({
+      topic: "cli-teste",
+      pending: 1,
+      digested: 1,
+      expired: 0,
+      total: 2,
+      lastFetchedAt: "2026-08-20T12:00:00.000Z",
+    });
+    expect(h.closed()).toBe(2);
+  });
+
+  test("--status --json mantém as chaves com store sem stats()", async () => {
+    const h = harness();
+    const legacy: Store = {
+      insertItem: h.store.insertItem,
+      pendingItems: h.store.pendingItems,
+      markDigested: h.store.markDigested,
+      close: h.store.close,
+    };
+    await runAgent(topic, { ...h.deps, store: legacy }, ["--status", "--json"]);
+    expect(JSON.parse(h.logs[0]!)).toEqual({
+      topic: "cli-teste",
+      pending: null,
+      digested: null,
+      expired: null,
+      total: null,
+      lastFetchedAt: null,
+    });
+  });
+
   test("erro no ciclo ainda fecha o store e chega a quem chamou", async () => {
     const h = harness({
       send: async () => {
