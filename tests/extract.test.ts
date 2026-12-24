@@ -169,3 +169,29 @@ describe("HTML com tags opcionais omitidas ou em maiúsculas", () => {
     expect(parsed?.contentMarkdown).toStartWith("Texto longo");
   });
 });
+
+describe("página com aninhamento patológico", () => {
+  const paragraphs = `<p>Primeiro ${"trecho longo do artigo. ".repeat(20)}</p><p>Segundo trecho com <a href="https://x.dev/a">fonte</a> no meio.</p>`;
+  const nest = (open: string, close: string, n: number) =>
+    `<html><body>${open.repeat(n)}${paragraphs}${close.repeat(n)}</body></html>`;
+
+  // Antes, 2000 <div> (22 KB) prendiam o event loop por 13 s; as tabelas, por mais de um minuto.
+  test.each([
+    ["div", "<div>", "</div>"],
+    ["table", "<table><tr><td>", "</td></tr></table>"],
+    ["blockquote", "<blockquote>", "</blockquote>"],
+  ])("2000 níveis de %s não travam a extração", (_name, open, close) => {
+    const start = performance.now();
+    const article = extractArticleFromHtml(nest(open, close, 2000), { fallbackToBody: true });
+    expect(performance.now() - start).toBeLessThan(3000);
+    const text = article!.contentMarkdown;
+    expect(text.indexOf("Primeiro")).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf("Segundo trecho com")).toBeGreaterThan(text.indexOf("Primeiro"));
+  }, 120_000);
+
+  test("achatar <div> demais não muda o artigo extraído", () => {
+    const shallow = extractArticleFromHtml(nest("<div>", "</div>", 3));
+    expect(shallow?.contentMarkdown).toContain("[fonte](https://x.dev/a)");
+    expect(extractArticleFromHtml(nest("<div>", "</div>", 400))).toEqual(shallow!);
+  });
+});
