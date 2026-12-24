@@ -394,6 +394,98 @@ describe("selectDigestItems", () => {
   });
 });
 
+describe("deduplicação de manchete entre ciclos", () => {
+  test("a mesma manchete que chega depois do envio não vira item novo", async () => {
+    const h = harness({ "Feed A": [item(1)] });
+    const agent = createAgent(topic, h.deps);
+    expect(await agent.ingest()).toBe(1);
+    await agent.digest();
+    expect(h.sent).toHaveLength(1);
+
+    // Outro feed publica a mesma manchete horas depois, com outro link.
+    const later = { title: "  Notícia   1! ", link: "https://b.example/outra-url" };
+    const agent2Deps = { ...h.deps, store: agent.store };
+    const another = createAgent(topic, {
+      ...agent2Deps,
+      fetchFeed: async (feed) => (feed.name === "Feed B" ? [later] : []),
+    });
+    expect(await another.ingest()).toBe(0);
+    expect(h.logs.some((l) => l.includes("1 repetidos de digests anteriores ignorados"))).toBe(true);
+    expect(await another.digest()).toBeNull();
+    expect(h.sent).toHaveLength(1);
+  });
+
+  test("pendente que sobrou de ciclo anterior é descartado no digest seguinte", async () => {
+    const h = harness({ "Feed A": [item(1)] });
+    const agent = createAgent(topic, h.deps);
+    await agent.ingest();
+    await agent.digest();
+    expect(h.sent).toHaveLength(1);
+
+    // Simula a corrida entre --ingest e --digest: a cópia entrou pendente antes do envio.
+    agent.store.insertItem({
+      id: "dup-pendente",
+      title: "Noticia 1",
+      link: "https://b.example/outra-url",
+      source: "Feed B",
+      summary: null,
+      published: null,
+      fetched_at: h.deps.now!().toISOString(),
+    });
+    expect(agent.store.pendingItems(10)).toHaveLength(1);
+
+    expect(await agent.digest()).toBeNull();
+    expect(agent.store.pendingItems(10)).toHaveLength(0);
+    expect(h.logs.some((l) => l.includes("1 repetidos de digests anteriores descartados"))).toBe(true);
+    expect(h.sent).toHaveLength(1);
+  });
+
+  test("dry-run ignora repetidos sem apagar o pendente", async () => {
+    const h = harness({ "Feed A": [item(1)] });
+    const agent = createAgent(topic, h.deps);
+    await agent.ingest();
+    await agent.digest();
+    agent.store.insertItem({
+      id: "dup-pendente",
+      title: "Notícia 1",
+      link: "https://b.example/outra-url",
+      source: "Feed B",
+      summary: null,
+      published: null,
+      fetched_at: "2026-08-20T13:00:00Z",
+    });
+
+    expect(await agent.digest({ dryRun: true })).toBeNull();
+    expect(agent.store.pendingItems(10)).toHaveLength(1);
+    expect(h.logs.some((l) => l.includes("dry-run: 1 repetidos de digests anteriores ignorados"))).toBe(true);
+  });
+
+  test("store sem sentTitleKeys continua funcionando como antes", async () => {
+    const h = harness({ "Feed A": [item(1)] });
+    const inner = createStore(":memory:");
+    const legacy: Store = {
+      insertItem: (row) => inner.insertItem(row),
+      pendingItems: (limit) => inner.pendingItems(limit),
+      markDigested: (ids) => inner.markDigested(ids),
+      close: () => inner.close(),
+    };
+    const agent = createAgent(topic, { ...h.deps, store: legacy });
+    await agent.ingest();
+    await agent.digest();
+    inner.insertItem({
+      id: "dup-legado",
+      title: "Notícia 1",
+      link: "https://b.example/outra-url",
+      source: "Feed B",
+      summary: null,
+      published: null,
+      fetched_at: "2026-08-20T13:00:00Z",
+    });
+    await agent.digest();
+    expect(h.sent).toHaveLength(2);
+  });
+});
+
 describe("fila com expiração", () => {
   test("pendente velho sai da fila e não volta a ser pendente", () => {
     const store = createStore(":memory:");
