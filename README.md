@@ -36,6 +36,7 @@ O `@juninmd/digest-kit` é uma biblioteca para quem mantém agentes de resumo di
 
 - `defineTopic` / `runAgent` / `createAgent`: definição do tópico e CLI padrão do agente (`--ingest`, `--digest`, `--loop`, `--status`, `--dry-run`, `--help`).
 - Ingestão de feeds RSS/Atom com falha isolada por feed, limite de itens (`MAX_ITEMS_PER_FEED`) e de leituras simultâneas (`FEED_CONCURRENCY`).
+- Filtros de ingestão por tópico (`topic.filters`): `include` exige ao menos uma palavra/frase no título ou resumo e `exclude` descarta o item (sem acento e sem caixa), cortando ruído antes de ocupar o banco e as vagas do digest.
 - Feeds como eles vêm: ISO-8859-1, Atom só com `<summary>`, link relativo, título com HTML e changelog de uma página só (`#ancora` por entrada).
 - Persistência e deduplicação em SQLite (`bun:sqlite`), com id derivado do hash do link; cada feed é gravado em uma transação.
 - Deduplicação de manchete também entre ciclos: a mesma notícia publicada depois por outro feed (outro link, título equivalente) não volta no digest seguinte.
@@ -121,8 +122,16 @@ export const topic = defineTopic({
     { name: "Hacker News", url: "https://hnrss.org/frontpage" },
     { name: "GitHub Blog", url: "https://github.blog/feed/" },
   ],
+  // Opcional: tira ruído já na ingestão. Termos comparados sem acento e sem caixa,
+  // como palavra/frase inteira; `exclude` vence `include`.
+  filters: {
+    include: ["open source", "segurança"],
+    exclude: ["promoção", "cupom"],
+  },
 });
 ```
+
+`filters.include` vazio aceita qualquer item; com termos, basta um aparecer no título ou no resumo (`filters.exclude` sempre descarta). Os itens cortados não são gravados no SQLite nem aparecem no log como novos — o resumo de ingestão mostra quantos ficaram fora do filtro.
 
 ### 2. Execute o agente (`src/index.ts`)
 

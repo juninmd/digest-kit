@@ -72,4 +72,5 @@ export type {
   Store,
   StoreStats,
   Topic,
+  TopicFilter,
 } from "./types.ts";

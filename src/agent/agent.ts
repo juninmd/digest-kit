@@ -14,6 +14,7 @@ import type {
   ParsedFeedItem,
   Store,
   Topic,
+  TopicFilter,
 } from "../types.ts";
 import { mapSettled, skipWhileRunning } from "../util/concurrency.ts";
 import { safeError } from "../util/redact.ts";
@@ -98,6 +99,24 @@ function splitSentTitles(store: Store, pool: Item[]): { fresh: Item[]; repeated:
   return { fresh, repeated };
 }
 
+/**
+ * Matcher de `topic.filters`: termos normalizados como `titleKey` e comparados
+ * como palavra/frase inteira, então "ia" não casa com "notícia".
+ */
+function createFilter(filters: TopicFilter | undefined): (title: string, summary: string | null) => boolean {
+  const cleanTerms = (terms: string[] | undefined) =>
+    [...new Set((terms ?? []).map(titleKey).filter(Boolean))];
+  const include = cleanTerms(filters?.include);
+  const exclude = cleanTerms(filters?.exclude);
+  if (!include.length && !exclude.length) return () => true;
+  const hit = (fields: string[], term: string) => fields.some((f) => f.includes(` ${term} `));
+  return (title, summary) => {
+    const fields = [` ${titleKey(title)} `, ` ${titleKey(summary ?? "")} `];
+    if (exclude.some((term) => hit(fields, term))) return false;
+    return !include.length || include.some((term) => hit(fields, term));
+  };
+}
+
 /** Um lote por feed quando o store sabe gravar em lote; senão, linha a linha. */
 function insertRows(store: Store, rows: NewItem[]): number {
   if (store.insertItems) return store.insertItems(rows);
@@ -165,31 +184,44 @@ export function createAgent(topic: Topic, deps: AgentDeps = {}): Agent {
 
   async function ingest(): Promise<number> {
     const fetchedAt = now().toISOString();
+    const matches = createFilter(topic.filters);
     const results = await mapSettled(
       topic.feeds,
       async (feed) => {
         const items = (await fetchFeed(feed)).slice(0, config.maxItemsPerFeed);
-        const rows = withoutLegacy(store, toRows(items, feed, fetchedAt));
+        const parsed = toRows(items, feed, fetchedAt);
+        const kept = parsed.filter((r) => matches(r.title, r.summary));
+        const rows = withoutLegacy(store, kept);
         const fresh = withoutSentTitles(store, rows);
-        return { name: feed.name, added: insertRows(store, fresh), repeated: rows.length - fresh.length };
+        return {
+          name: feed.name,
+          added: insertRows(store, fresh),
+          repeated: rows.length - fresh.length,
+          filtered: parsed.length - kept.length,
+        };
       },
       config.feedConcurrency,
     );
 
     let total = 0;
     let repeated = 0;
+    let filtered = 0;
     for (const [i, r] of results.entries()) {
       if (r.status === "fulfilled") {
         total += r.value.added;
         repeated += r.value.repeated;
+        filtered += r.value.filtered;
         if (r.value.added) log(`  + ${r.value.added} de ${r.value.name}`);
+        if (r.value.filtered) log(`  - ${r.value.filtered} fora do filtro em ${r.value.name}`);
         if (r.value.repeated) log(`  ~ ${r.value.repeated} repetidos de digests anteriores em ${r.value.name}`);
       } else {
         // Um feed fora do ar não pode derrubar o ciclo inteiro.
         log(`  ! feed "${topic.feeds[i]?.name}" falhou: ${safeError(r.reason)}`);
       }
     }
-    log(`[ingest] ${total} itens novos${repeated ? ` (${repeated} repetidos de digests anteriores ignorados)` : ""}`);
+    log(
+      `[ingest] ${total} itens novos${filtered ? ` (${filtered} fora do filtro)` : ""}${repeated ? ` (${repeated} repetidos de digests anteriores ignorados)` : ""}`,
+    );
     return total;
   }
 
