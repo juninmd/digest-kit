@@ -21,7 +21,7 @@
 | Pure helpers | `src/util/`: `text.ts` (clean, ids, split, `[n]` refs), `markdown.ts` (link regexes), `json.ts`, `net.ts` (SSRF), `retry.ts`, `redact.ts`, `concurrency.ts`, `env.ts` | test of the same name |
 | Public contracts and exports | `src/types.ts`, `src/index.ts` (Bun), `src/core.ts` (Node) | `tests/architecture.test.ts` |
 
-`tests/e2e.test.ts` runs the real CLI in a subprocess against local feed, LiteLLM and Telegram servers. `examples/meu-agente/` is a sample consumer. `bench/` and `docs/BENCHMARK.md` hold the benchmark.
+`tests/e2e.test.ts` runs the real CLI in a subprocess against local feed, LiteLLM and Telegram servers. `examples/meu-agente/` is a sample consumer. `examples/demo.ts` runs a whole cycle against a local server; `docs/demo.png` is its output, so capture it again when a log line it shows changes. `bench/` and `docs/BENCHMARK.md` hold the benchmark.
 
 ## How a cycle works
 
@@ -38,9 +38,10 @@
 ```bash
 bun install --frozen-lockfile
 bun test                        # no external network; one file: bun test tests/feeds.test.ts
-bun run typecheck               # src, tests and bench
+bun run typecheck               # src, tests, bench and the demo
 bun run build                   # dist/ for ./core (Node)
 bun run bench                   # hot paths; run before and after any performance claim
+bun run demo                    # see a change working: no token, model or internet
 DB_PATH=:memory: bun run example -- --ingest   # sample agent, no credentials
 ```
 
