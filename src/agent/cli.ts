@@ -3,8 +3,23 @@ import { createAgent } from "./agent.ts";
 import { parseArgs, USAGE } from "./args.ts";
 
 /** `--status`: só lê o banco. Não toca em feed, IA nem Telegram. */
-function printStatus(agent: Agent, log: (msg: string) => void): void {
+function printStatus(agent: Agent, log: (msg: string) => void, json = false): void {
   const stats = agent.status();
+  if (json) {
+    // Chaves fixas também sem stats(): quem monitora não precisa tratar formato diferente.
+    const report = stats
+      ? {
+          topic: agent.topic.name,
+          pending: stats.pending,
+          digested: stats.digested,
+          expired: stats.expired ?? 0,
+          total: stats.total,
+          lastFetchedAt: stats.lastFetchedAt,
+        }
+      : { topic: agent.topic.name, pending: null, digested: null, expired: null, total: null, lastFetchedAt: null };
+    log(JSON.stringify(report));
+    return;
+  }
   if (!stats) {
     log(`[status] ${agent.topic.name}: o store injetado não implementa stats()`);
     return;
@@ -46,7 +61,7 @@ export async function runAgent(
     process.exitCode = 2;
     return;
   }
-  const { mode, dryRun } = parsed;
+  const { mode, dryRun, json } = parsed;
   if (mode === "help") {
     console.log(USAGE);
     return;
@@ -62,7 +77,7 @@ export async function runAgent(
     } else if (mode === "digest") {
       await agent.digest({ dryRun });
     } else if (mode === "status") {
-      printStatus(agent, log);
+      printStatus(agent, log, json === true);
     } else if (mode === "loop") {
       await agent.ingest();
       closeOnSignal(agent.startLoop(), agent, log);

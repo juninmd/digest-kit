@@ -1,7 +1,7 @@
 export type Mode = "once" | "ingest" | "digest" | "loop" | "status" | "help";
-export type Parsed = { mode: Mode; dryRun: boolean } | { error: string };
+export type Parsed = { mode: Mode; dryRun: boolean; json?: true } | { error: string };
 
-export const USAGE = `Uso: bun run src/index.ts [modo] [--dry-run]
+export const USAGE = `Uso: bun run src/index.ts [modo] [--dry-run] [--json]
 
 Modos (um só):
   --once      coleta e envia o digest uma vez (padrão)
@@ -12,7 +12,8 @@ Modos (um só):
   --help, -h  mostra este texto
 
 Flags:
-  --dry-run   imprime o digest sem enviar e sem marcar itens (com --digest ou --once)`;
+  --dry-run   imprime o digest sem enviar e sem marcar itens (com --digest ou --once)
+  --json      com --status, imprime a fila como uma linha JSON para monitoramento`;
 
 const MODES: Record<string, Mode> = {
   "--once": "once",
@@ -28,8 +29,10 @@ const MODES: Record<string, Mode> = {
 export function parseArgs(argv: string[]): Parsed {
   const modes = new Set<Mode>();
   let dryRun = false;
+  let json = false;
   for (const arg of argv) {
     if (arg === "--dry-run") dryRun = true;
+    else if (arg === "--json") json = true;
     else if (Object.hasOwn(MODES, arg)) modes.add(MODES[arg]!);
     else return { error: `Argumento desconhecido: ${arg}` };
   }
@@ -38,5 +41,6 @@ export function parseArgs(argv: string[]): Parsed {
   if (dryRun && mode !== "digest" && mode !== "once") {
     return { error: "--dry-run só vale com --digest ou --once" };
   }
-  return { mode, dryRun };
+  if (json && mode !== "status") return { error: "--json só vale com --status" };
+  return json ? { mode, dryRun, json: true } : { mode, dryRun };
 }

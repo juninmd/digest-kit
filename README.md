@@ -40,7 +40,7 @@ O `@juninmd/digest-kit` é uma biblioteca para quem mantém agentes de resumo di
 - Feeds como eles vêm: ISO-8859-1, Atom só com `<summary>`, link relativo, título com HTML e changelog de uma página só (`#ancora` por entrada).
 - Persistência e deduplicação em SQLite (`bun:sqlite`), com id derivado do hash do link; cada feed é gravado em uma transação.
 - Deduplicação de manchete também entre ciclos: a mesma notícia publicada depois por outro feed (outro link, título equivalente) não volta no digest seguinte.
-- `--status` / `agent.status()` / `store.stats()`: pendentes, enviados, expirados e última coleta, sem tocar em feed, IA ou Telegram.
+- `--status` / `agent.status()` / `store.stats()`: pendentes, enviados, expirados e última coleta, sem tocar em feed, IA ou Telegram; `--status --json` imprime um objeto JSON de uma linha para monitoramento.
 - Chat com LLM só via LiteLLM (`AI_PROVIDER=litellm`, API OpenAI); `ollama` fica para rodar local.
 - Entrega no Telegram com quebra de mensagem longa; o Markdown comum do modelo (`**negrito**`, `## título`, `* item`, `snake_case`) é convertido para o dialeto do Telegram; Markdown recusado (400) é reenviado como texto simples; se nenhum chat recebe, os itens continuam pendentes. Sem token, imprime no console.
 - Hook `onDigest` (em `createAgent`/`runAgent`) para arquivar cada digest enviado em outro destino.
@@ -163,6 +163,7 @@ Seu agente já conta com comandos prontos:
 | `bun run src/index.ts --digest` | Apenas resume itens pendentes e transmite a mensagem |
 | `bun run src/index.ts --loop` | Fica ativo em segundo plano executando os agendamentos cron; um disparo é ignorado se a execução anterior ainda não terminou. `SIGTERM`/`SIGINT` espera o ciclo em andamento e fecha o banco |
 | `bun run src/index.ts --status` | Mostra a fila (pendentes, enviados, expirados, total, última coleta). Não busca feeds, não chama a IA e não envia nada |
+| `bun run src/index.ts --status --json` | Mesma consulta em uma linha JSON (`topic`, `pending`, `digested`, `expired`, `total`, `lastFetchedAt`) para probes, scripts e alertas; sem `stats()` no store, os contadores saem `null` |
 | `bun run src/index.ts --digest --dry-run` | Monta o digest e imprime, sem enviar e sem marcar itens (vale também sem modo) |
 | `bun run src/index.ts --help` | Mostra o uso; argumento desconhecido sai com código 2 sem rodar nada |
 
