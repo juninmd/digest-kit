@@ -566,6 +566,53 @@ describe("deduplicação de manchete entre ciclos", () => {
     expect(h.logs.some((l) => l.includes("dry-run: 1 repetidos de digests anteriores ignorados"))).toBe(true);
   });
 
+  /** Um agente cujo relógio e cujos feeds o teste move de um dia para o outro. */
+  function timeline() {
+    const feeds: Record<string, ParsedFeedItem[]> = { "Feed A": [], "Feed B": [] };
+    const h = harness(feeds);
+    let day = 1;
+    const agent = createAgent(topic, {
+      ...h.deps,
+      fetchFeed: async (feed) => feeds[feed.name] ?? [],
+      now: () => new Date(Date.UTC(2026, 11, day, 12)),
+    });
+    const cycle = async (onDay: number, feed: string, title: string, link: string) => {
+      day = onDay;
+      feeds[feed] = [{ title, link }];
+      await agent.ingest();
+      return (await agent.digest()) !== null;
+    };
+    return { agent, cycle, feeds };
+  }
+
+  test("a mesma versão de dois projetos são duas novidades", async () => {
+    const { cycle, feeds, agent } = timeline();
+    expect(await cycle(1, "Feed A", "v1.4.0", "https://a.example/v1.4.0")).toBe(true);
+    expect(await cycle(2, "Feed B", "v1.4.0", "https://b.example/v1.4.0")).toBe(true);
+
+    // No mesmo digest também: antes a segunda era marcada como enviada sem sair.
+    feeds["Feed A"] = [{ title: "v2.0.0", link: "https://a.example/v2.0.0" }];
+    feeds["Feed B"] = [{ title: "v2.0.0", link: "https://b.example/v2.0.0" }];
+    expect(await agent.ingest()).toBe(2);
+  });
+
+  test("seção semanal de mesmo título volta na semana seguinte", async () => {
+    const { cycle } = timeline();
+    const title = "O que você vai testar neste fim de semana?";
+    expect(await cycle(1, "Feed A", title, "https://a.example/semana-1")).toBe(true);
+    expect(await cycle(3, "Feed B", title, "https://b.example/copia")).toBe(false);
+    expect(await cycle(8, "Feed A", title, "https://a.example/semana-2")).toBe(true);
+  });
+
+  test("cópia descartada não vira novidade quando o prazo da manchete acaba", async () => {
+    const { cycle, agent } = timeline();
+    expect(await cycle(1, "Feed A", "Nova GPU chega ao Brasil", "https://a.example/gpu")).toBe(true);
+    expect(await cycle(2, "Feed B", "Nova GPU chega ao Brasil", "https://b.example/gpu")).toBe(false);
+    // Feed parado: o mesmo item continua no XML semanas depois.
+    expect(await cycle(20, "Feed B", "Nova GPU chega ao Brasil", "https://b.example/gpu")).toBe(false);
+    expect(agent.status()?.pending).toBe(0);
+  });
+
   test("store sem sentTitleKeys continua funcionando como antes", async () => {
     const h = harness({ "Feed A": [item(1)] });
     const inner = createStore(":memory:");

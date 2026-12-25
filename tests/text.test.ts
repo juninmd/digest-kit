@@ -191,6 +191,16 @@ describe("normalizeLink / linkRefs / titleKey", () => {
     expect(linkRefs("x [2] y [9] z [1](https://ja)", items)).toBe("x [2](https://a/2) y [9] z [1](https://ja)");
   });
 
+  test("headlineKey não trata número de versão como manchete", () => {
+    const { headlineKey, titleKey } = require("../src/util/text.ts");
+    for (const t of ["v1.4.0", "1.0.0-beta.2", "Release v2.1", "Versão 8", "2026.12.1", "0.9.0-rc1"]) {
+      expect(headlineKey(t)).toBe("");
+    }
+    for (const t of ["OpenCode v1.4.0", "Notícia 1", "iPhone 18", "Python 3.15 is out", "v0 lança editor"]) {
+      expect(headlineKey(t)).toBe(titleKey(t));
+    }
+  });
+
   test("titleKey compara manchetes sem acento nem pontuação", () => {
     const { titleKey } = require("../src/util/text.ts");
     expect(titleKey("Ação: preço SOBE!")).toBe(titleKey("acao   preco sobe"));

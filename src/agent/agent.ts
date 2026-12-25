@@ -18,7 +18,16 @@ import type {
 } from "../types.ts";
 import { mapSettled, skipWhileRunning } from "../util/concurrency.ts";
 import { safeError } from "../util/redact.ts";
-import { clean, cleanTitle, formatItems, idFor, linkRefs, normalizeLink, titleKey } from "../util/text.ts";
+import {
+  clean,
+  cleanTitle,
+  formatItems,
+  headlineKey,
+  idFor,
+  linkRefs,
+  normalizeLink,
+  titleKey,
+} from "../util/text.ts";
 import { loadConfig } from "./config.ts";
 
 /** Só valida o que o consumidor escreve à mão e ajuda o TS a inferir. */
@@ -78,25 +87,18 @@ function withoutLegacy(store: Store, rows: NewItem[]): NewItem[] {
   return legacy.size ? rows.filter((r) => !legacy.has(idFor(r.link))) : rows;
 }
 
-/** Manchete já enviada em ciclo anterior não volta só porque veio de outro feed. */
-function withoutSentTitles(store: Store, rows: NewItem[]): NewItem[] {
-  if (!store.sentTitleKeys || !rows.length) return rows;
-  const keys = [...new Set(rows.map((r) => titleKey(r.title)).filter(Boolean))];
-  if (!keys.length) return rows;
-  const sent = store.sentTitleKeys(keys);
-  return sent.size ? rows.filter((r) => !sent.has(titleKey(r.title))) : rows;
-}
+/**
+ * Por quanto tempo uma manchete enviada barra a repetição. Outro feed costuma repetir a notícia em
+ * até uns dias; acima disso, título igual é a próxima edição ("O que você vai fazer neste fim de
+ * semana?"). Abaixo de 7 para não engolir seção semanal.
+ */
+const REPEAT_WINDOW_DAYS = 5;
 
-function splitSentTitles(store: Store, pool: Item[]): { fresh: Item[]; repeated: Item[] } {
-  if (!store.sentTitleKeys || !pool.length) return { fresh: pool, repeated: [] };
-  const keys = [...new Set(pool.map((it) => titleKey(it.title)).filter(Boolean))];
-  if (!keys.length) return { fresh: pool, repeated: [] };
-  const sent = store.sentTitleKeys(keys);
-  if (!sent.size) return { fresh: pool, repeated: [] };
-  const fresh: Item[] = [];
-  const repeated: Item[] = [];
-  for (const it of pool) (sent.has(titleKey(it.title)) ? repeated : fresh).push(it);
-  return { fresh, repeated };
+/** Manchetes de `titles` já enviadas em ciclos recentes; vazio se o store não guarda isso. */
+function sentHeadlines(store: Store, titles: string[], now: Date): Set<string> {
+  const keys = [...new Set(titles.map(headlineKey).filter(Boolean))];
+  if (!store.sentTitleKeys || !keys.length) return new Set();
+  return store.sentTitleKeys(keys, new Date(now.getTime() - REPEAT_WINDOW_DAYS * DAY_MS).toISOString());
 }
 
 /**
@@ -146,7 +148,7 @@ export function selectDigestItems(
   const titles = new Set<string>();
   const perSourceCount = new Map<string, number>();
   for (const item of pool) {
-    const key = titleKey(item.title);
+    const key = headlineKey(item.title);
     if (key && titles.has(key)) {
       duplicates.push(item);
       continue;
@@ -165,8 +167,8 @@ export function selectDigestItems(
     picked.push(item);
   }
   // Duplicata de item que não entrou continua pendente: ela pode ser a única cópia no próximo digest.
-  const pickedTitles = new Set(picked.map((it) => titleKey(it.title)));
-  return { picked, duplicates: duplicates.filter((it) => pickedTitles.has(titleKey(it.title))) };
+  const pickedTitles = new Set(picked.map((it) => headlineKey(it.title)));
+  return { picked, duplicates: duplicates.filter((it) => pickedTitles.has(headlineKey(it.title))) };
 }
 
 export function createAgent(topic: Topic, deps: AgentDeps = {}): Agent {
@@ -192,11 +194,17 @@ export function createAgent(topic: Topic, deps: AgentDeps = {}): Agent {
         const parsed = toRows(items, feed, fetchedAt);
         const kept = parsed.filter((r) => matches(r.title, r.summary));
         const rows = withoutLegacy(store, kept);
-        const fresh = withoutSentTitles(store, rows);
+        // Manchete já enviada não volta só porque agora veio de outro feed.
+        const sent = sentHeadlines(store, rows.map((r) => r.title), now());
+        const repeats = rows.filter((r) => sent.has(headlineKey(r.title)));
+        // A cópia é gravada como já tratada: descartada, voltaria como nova quando o prazo da
+        // manchete acabasse, porque feed parado mantém o mesmo item por semanas.
+        const repeated = repeats.length ? insertRows(store, repeats) : 0;
+        if (repeated) store.markDigested(repeats.map((r) => r.id));
         return {
           name: feed.name,
-          added: insertRows(store, fresh),
-          repeated: rows.length - fresh.length,
+          added: insertRows(store, rows.filter((r) => !sent.has(headlineKey(r.title)))),
+          repeated,
           filtered: parsed.length - kept.length,
         };
       },
@@ -238,7 +246,9 @@ export function createAgent(topic: Topic, deps: AgentDeps = {}): Agent {
     }
 
     const rawPool = store.pendingItems(Math.max(config.digestMaxItems, maxItems) * POOL_FACTOR);
-    const { fresh: pool, repeated } = splitSentTitles(store, rawPool);
+    const sent = sentHeadlines(store, rawPool.map((it) => it.title), now());
+    const pool = rawPool.filter((it) => !sent.has(headlineKey(it.title)));
+    const repeated = rawPool.filter((it) => sent.has(headlineKey(it.title)));
     if (repeated.length) {
       if (dryRun) {
         log(`[digest] dry-run: ${repeated.length} repetidos de digests anteriores ignorados`);
@@ -293,7 +303,7 @@ export function createAgent(topic: Topic, deps: AgentDeps = {}): Agent {
     await send(message);
     // Duplicatas são a mesma manchete já enviada em `items` vinda de outro feed:
     // marcá-las junto é o que impede que ela volte, repetida, no digest seguinte.
-    store.markDigested([...items, ...duplicates].map((it) => it.id));
+    store.markDigested([...items, ...duplicates].map((it) => it.id), now().toISOString());
     log(
       `[digest] enviado com ${items.length} itens${duplicates.length ? ` (${duplicates.length} duplicados descartados)` : ""}`,
     );
