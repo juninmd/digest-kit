@@ -17,6 +17,23 @@
 
 O `@juninmd/digest-kit` é uma biblioteca para quem mantém agentes de resumo diário (digest) e não quer reescrever a mesma infraestrutura a cada tópico. Ele resolve o ciclo completo: coleta feeds RSS/Atom, deduplica em SQLite, resume com um LLM e publica no Telegram. O agente consumidor escreve apenas o arquivo de tópico (nome, prompt de sistema e feeds).
 
+<p align="center">
+  <img src="docs/demo.png" alt="Saída da demonstração: coleta com filtro e um feed fora do ar, digest com dois itens e um link desconhecido removido, e um segundo ciclo sem nada repetido" width="820">
+  <br>
+  <sub>Saída real de <code>bun run demo</code>: um ciclo inteiro, com notícias inventadas.</sub>
+</p>
+
+Para ver isso na sua máquina, sem token, IA ou internet depois de instalar:
+
+```bash
+git clone https://github.com/juninmd/digest-kit.git
+cd digest-kit
+bun install --frozen-lockfile
+bun run demo
+```
+
+A demonstração ([`examples/demo.ts`](examples/demo.ts)) mostra o que o pacote resolve por você: um item cortado pelo filtro, um feed que cai sem derrubar os outros, a mesma notícia em dois feeds saindo uma vez só, um link que o modelo inventou sendo removido e um segundo ciclo sem repetição.
+
 ## Índice
 
 - [Funcionalidades](#-funcionalidades)
@@ -209,7 +226,7 @@ DB_PATH=./data/store.db bun run example -- --status
 ```
 
 - Sem `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_IDS`, o digest é impresso no console com o prefixo `[telegram] não configurado — imprimindo no console` (comportamento de `src/delivery/telegram.ts`).
-- O ciclo completo (`bun run example`, sem flag) chama o provedor de IA e **não foi executado** aqui: saída não verificada.
+- O ciclo completo (`bun run example`, sem flag) precisa de um provedor de IA no ar. Para ver o ciclo sem um, use `bun run demo`.
 
 ---
 
@@ -383,6 +400,7 @@ bun install --frozen-lockfile
 bun test          # suíte de testes, sem rede externa; tests/e2e.test.ts roda a CLI real contra um servidor local
 bun run build     # Compila dist/core.js e dist/core.d.ts para Node.js
 bun run typecheck # Checagem estrita de tipos TypeScript
+bun run demo      # Um ciclo inteiro contra um servidor local, com dados de exemplo
 bun run bench     # Benchmark dos caminhos quentes (ver docs/BENCHMARK.md)
 ```
 
@@ -397,14 +415,6 @@ O repositório não define script de lint próprio. Para rodar o exemplo localme
 | `.github/workflows/security.yml` | push em `main`, semanal (domingo 00:00 UTC), manual | Reusable `reusable-security-scan.yml` (Gitleaks) |
 | `.github/workflows/comments-scan.yml` | eventos de issues, PRs, reviews e comentários, semanal (segunda 04:17 UTC), manual | Reusable `reusable-comments-scan.yml` (Gitleaks + TruffleHog em issues, PRs e comentários) |
 | `.github/workflows/publish.yml` | tag `v*`, manual | Exige tag igual à `version` do `package.json`; roda `typecheck`, `test`, `build` e `npm publish --access public --provenance` via npm Trusted Publishing (OIDC) |
-
-### Screenshot
-
-Saída real da CLI local (sem credenciais, `DB_PATH=:memory:`), com `--help`, `--status`, `bun test` e `bun run typecheck`:
-
-![Saída real da CLI do digest-kit](docs/evidence/cli-output.png)
-
-A transcrição completa das execuções também está em [`docs/terminal.txt`](docs/terminal.txt).
 
 ---
 
