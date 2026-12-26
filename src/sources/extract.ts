@@ -55,6 +55,52 @@ function asDocument(html: string): string {
   return `<!DOCTYPE html><html><head>${head ?? title ?? ""}</head><body>${html.slice(prefix.length)}</body></html>`;
 }
 
+/** The slice of the DOM used below: this project compiles without lib.dom. */
+interface DomNode {
+  nodeName: string;
+  firstChild: DomNode | null;
+  nextSibling: DomNode | null;
+  parentNode: DomNode | null;
+  before(node: DomNode): void;
+  remove(): void;
+}
+
+/** Deeper than any real page; Readability's cost grows much faster than this number. */
+const MAX_WRAPPER_DEPTH = 100;
+/** Room for real markup (lists, tables, inline tags) below the deepest wrapper. */
+const MAX_DEPTH = MAX_WRAPPER_DEPTH + 50;
+const WRAPPER_TAGS = new Set(["div", "section", "span", "center", "font"]);
+
+/**
+ * Replaces elements nested deeper than `limit` with their own children. The text
+ * and its order stay. Browsers cap the tree too (Chromium at 512 levels); linkedom
+ * does not, and a 20 KB page of nested `<div>` held the event loop for 13 s.
+ */
+function flattenBeyond(root: DomNode, limit: number, canUnwrap: (tag: string) => boolean): void {
+  let depth = 1;
+  let node = root.firstChild;
+  while (node) {
+    let next: DomNode | null = node.firstChild;
+    if (depth > limit && next && canUnwrap(node.nodeName.toLowerCase())) {
+      while (node.firstChild) node.before(node.firstChild);
+      node.remove();
+      node = next;
+      continue;
+    }
+    if (next) {
+      depth++;
+    } else {
+      let from = node;
+      while (!from.nextSibling && from.parentNode && from.parentNode !== root) {
+        from = from.parentNode;
+        depth--;
+      }
+      next = from.nextSibling;
+    }
+    node = next;
+  }
+}
+
 /**
  * Extracts the primary article content and metadata from an HTML string,
  * removing boilerplate (nav, ads, footers, scripts) and converting the main
@@ -67,6 +113,10 @@ export function extractArticleFromHtml(
   if (!html || typeof html !== "string") return null;
 
   const { document } = parseHTML(asDocument(html));
+
+  // The page is untrusted: bound the nesting before anything walks it.
+  flattenBeyond(document.body, MAX_WRAPPER_DEPTH, (tag) => WRAPPER_TAGS.has(tag));
+  flattenBeyond(document.body, MAX_DEPTH, () => true);
 
   // Pre-strip noise tags before Readability and Turndown
   // Page-state classes on the wrapper ("cookie-notice-open") must not wipe the article itself.
