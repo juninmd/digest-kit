@@ -242,4 +242,30 @@ describe("store: deduplicação de manchete entre ciclos", () => {
     s.close();
     rmSync(dir, { recursive: true, force: true });
   });
+
+  test("base da 0.7, com manchete sem data, ganha o prazo ao abrir sem perder o que já saiu", () => {
+    const dir = mkdtempSync(join(tmpdir(), "digest-kit-store-"));
+    const path = join(dir, "v07.db");
+    createStore(path).close();
+    const v07 = new Database(path);
+    v07.exec("DROP TABLE sent_titles; CREATE TABLE sent_titles (title_key TEXT PRIMARY KEY);");
+    v07.exec("INSERT INTO sent_titles VALUES ('manchete antiga')");
+    v07.close();
+
+    const before = new Date().toISOString();
+    for (let opening = 0; opening < 2; opening++) {
+      const s = createStore(path);
+      expect(s.sentTitleKeys(["manchete antiga"], before).size).toBe(1);
+      expect(s.sentTitleKeys(["manchete antiga"], "2999-01-01T00:00:00.000Z").size).toBe(0);
+      s.close();
+    }
+    // Volta à 0.7 e abre de novo: a linha que ela gravou sem data também passa a valer.
+    const rollback = new Database(path);
+    rollback.exec("INSERT INTO sent_titles (title_key) VALUES ('gravada pela 07')");
+    rollback.close();
+    const s = createStore(path);
+    expect(s.sentTitleKeys(["gravada pela 07"], before).size).toBe(1);
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
 });

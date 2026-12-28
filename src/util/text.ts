@@ -250,3 +250,16 @@ export function titleKey(title: string): string {
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
+
+/** Chave que é só número de versão: "v1 4 0", "release 2 1", "1 4 0b2", "2 0 0 next 3". */
+const VERSION_ONLY =
+  /^(?:(?:release|version|versao|ver|tag|update) )*v?\d+(?:(?:a|b|rc)\d+)?(?: (?:\d+(?:(?:a|b|rc)\d+)?|(?:alpha|beta|rc|pre|preview|canary|nightly|stable|next|dev|snapshot|final)\d*))*$/;
+
+/**
+ * Chave para reconhecer a mesma manchete vinda de outro feed, ou "" quando o título não identifica a
+ * notícia: "v1.4.0" num feed de releases é outro projeto, não a mesma novidade.
+ */
+export function headlineKey(title: string): string {
+  const key = titleKey(title);
+  return VERSION_ONLY.test(key) ? "" : key;
+}
