@@ -137,12 +137,13 @@ export interface Store {
   /** Grava o lote numa transação só. Retorna quantos eram novos. */
   insertItems?(rows: NewItem[]): number;
   pendingItems(limit: number): Item[];
-  markDigested(ids: string[]): void;
+  /** `sentAt` (ISO) só vem quando o item foi mesmo enviado: renova o prazo da manchete. */
+  markDigested(ids: string[], sentAt?: string): void;
   stats?(): StoreStats;
   /** Quais destes ids já existem no banco (qualquer estado). */
   knownIds?(ids: string[]): Set<string>;
-  /** Quais destes títulos normalizados (`titleKey`) já foram enviados em algum digest. */
-  sentTitleKeys?(keys: string[]): Set<string>;
+  /** Quais destes títulos normalizados (`titleKey`) já foram enviados, desde `since` (ISO) se informado. */
+  sentTitleKeys?(keys: string[], since?: string): Set<string>;
   /** Tira da fila (sem enviar) os pendentes coletados antes de `before` (ISO). Retorna quantos. */
   expirePending?(before: string): number;
   /** Apaga o resumo dos enviados antes de `before` (ISO); a linha fica para a deduplicação. */
@@ -155,7 +156,7 @@ export interface SqliteStore extends Store {
   insertItems(rows: NewItem[]): number;
   stats(): StoreStats;
   knownIds(ids: string[]): Set<string>;
-  sentTitleKeys(keys: string[]): Set<string>;
+  sentTitleKeys(keys: string[], since?: string): Set<string>;
   expirePending(before: string): number;
   compactDigested(before: string): number;
 }
